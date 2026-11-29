@@ -14,8 +14,26 @@ android {
         applicationId = "com.example.blocker"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0"
+    }
+
+    // CI sets KEYSTORE_PATH etc. for a stable release key; otherwise fall back to debug key so APK installs.
+    signingConfigs {
+        System.getenv("KEYSTORE_PATH")?.let {
+            create("release") {
+                storeFile = file(it)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
