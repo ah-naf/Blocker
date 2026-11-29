@@ -38,4 +38,11 @@ class LogicTest {
         assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r + WAIT_MS + OPEN_MS, r))
         assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r - 1, r)) // clock went backwards
     }
+
+    @Test fun proxyDomainsAlwaysBlocked() {
+        assertTrue(isBlockedUrl("web.archive.org", ALWAYS_BLOCKED_DOMAINS))
+        assertTrue(isBlockedUrl("https://web.archive.org/web/2020/anything", ALWAYS_BLOCKED_DOMAINS))
+        assertTrue(isBlockedUrl("archive.ph/abc", ALWAYS_BLOCKED_DOMAINS))
+        assertFalse(isBlockedUrl("wikipedia.org", ALWAYS_BLOCKED_DOMAINS))
+    }
 }

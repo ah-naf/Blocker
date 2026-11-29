@@ -45,7 +45,7 @@ class BlockerService : AccessibilityService() {
             pkg == CHROME -> {
                 val url = rootInActiveWindow?.findAccessibilityNodeInfosByViewId(CHROME_URL_BAR)
                     ?.firstOrNull()?.text?.toString() ?: return
-                if (isBlockedUrl(url, p.strings(KEY_DOMAINS))) block("This site is on your block list.")
+                if (isBlockedUrl(url, p.strings(KEY_DOMAINS) + ALWAYS_BLOCKED_DOMAINS)) block("This site is on your block list.")
             }
             pkg == SETTINGS && unlock().phase != Phase.OPEN -> {
                 val root = rootInActiveWindow ?: return

@@ -29,11 +29,17 @@ Note: `adb shell am force-stop com.example.blocker` switches the accessibility s
 The Protection card at the top shows ON/OFF for Accessibility, Device admin, `WRITE_SECURE_SETTINGS` and Private DNS.
 If the permission is missing, the card shows the exact adb command.
 
+## Xiaomi / Redmi (HyperOS, MIUI)
+Without these the service connects but gets no events, so nothing is blocked:
+- Autostart: ON for Blocker (Settings → Apps → Permissions → Autostart). adb shortcut: `adb shell cmd appops set com.example.blocker 10008 allow`.
+- Battery saver: "No restrictions" for Blocker (Settings → Apps → Manage apps → Blocker).
+- Reinstalling resets Autostart to off. After every `installDebug`, re-run the adb line above, then turn the accessibility service off and on again.
+
 ## What it blocks
 Every block opens a full-screen "Blocked" notice that names the app, site or page. Back or "Back to home" goes Home.
 
 - **Apps** you tick in the list: sent Home when opened.
-- **Chrome URL bar** (`com.android.chrome:id/url_bar`): sent Home if the host is a blocked domain or a subdomain of one, or the text contains a keyword (porn, xxx, xvideos, pornhub, xnxx, xhamster, redtube, youporn).
+- **Chrome URL bar** (`com.android.chrome:id/url_bar`): blocked if the host is a blocked domain or a subdomain of one, or the text contains a keyword (porn, xxx, xvideos, pornhub, xnxx, xhamster, redtube, youporn). The bar only shows the host, so archive, cache, translate and web-proxy sites (web.archive.org, archive.ph, translate.google.com, …) are always blocked too; they would hide the real site.
 - **Always blocked, not editable**: Play Store, package installers (no replacement apps, no uninstall dialog), Firefox, Brave, Opera, Tor/Orbot, common VPN apps.
 - **Porn at the DNS level**: CleanBrowsing adult filter via Private DNS.
 - **Three Settings pages**, while locked: Blocker's App info (Clear data / Force stop / Uninstall), Blocker's accessibility toggle page, and the Private DNS dialog. Matched by page title (see limits).

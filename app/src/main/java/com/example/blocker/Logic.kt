@@ -15,6 +15,7 @@ const val OPEN_MS = 5 * 60_000L
 val ALWAYS_BLOCKED = setOf(
     // installers: no replacement apps
     "com.android.vending", "com.google.android.packageinstaller", "com.android.packageinstaller",
+    "com.miui.global.packageinstaller", "com.miui.packageinstaller",
     // browsers with their own DNS / no URL-bar hook
     "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.focus",
     "com.brave.browser", "com.opera.browser", "com.opera.mini.native", "com.opera.gx",
@@ -25,6 +26,13 @@ val ALWAYS_BLOCKED = setOf(
     "com.windscribe.vpn", "com.privateinternetaccess.android", "com.tunnelbear.android",
     "com.psiphon3", "com.psiphon3.subscription", "org.outline.android.client",
     "com.cloudflare.onedotonedotonedotone", "free.vpn.unblock.proxy.turbovpn", "hotspotshield.android.vpn",
+)
+
+/** Archive, cache, translate and web-proxy sites: they re-serve blocked pages under an innocent host. */
+val ALWAYS_BLOCKED_DOMAINS = setOf(
+    "web.archive.org", "archive.ph", "archive.is", "archive.today", "archive.li", "archive.vn", "archive.md",
+    "webcache.googleusercontent.com", "translate.google.com", "translate.goog",
+    "proxysite.com", "croxyproxy.com", "hide.me", "kproxy.com", "hidemyass.com", "4everproxy.com", "proxyium.com",
 )
 
 val PRESET_APPS = setOf(

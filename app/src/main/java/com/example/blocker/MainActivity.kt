@@ -3,6 +3,9 @@ package com.example.blocker
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.res.ColorStateList
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,6 +21,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -154,7 +158,7 @@ class MainActivity : Activity() {
             background = box(CARD, LINE, 1f, 8f)
             setPadding(dp(16), dp(4), dp(16), 0)
         }
-        for (name in listOf("Accessibility service", "Device admin", "WRITE_SECURE_SETTINGS", "Private DNS")) {
+        for ((i, name) in listOf("Accessibility service", "Device admin", "WRITE_SECURE_SETTINGS", "Private DNS").withIndex()) {
             val led = View(context)
             val detail = tv("", 11f, mono4, MUTED)
             val pill = tv("", 12f, mono7, INK).apply { setPadding(dp(8), dp(3), dp(8), dp(3)) }
@@ -167,6 +171,11 @@ class MainActivity : Activity() {
             val row = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52)
+                isClickable = true
+                val ta = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+                background = ta.getDrawable(0)
+                ta.recycle()
+                setOnClickListener { rowTap(i) }
                 addView(led, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(12) })
                 addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(pill)
@@ -177,10 +186,7 @@ class MainActivity : Activity() {
         }
         card.add(LinearLayout(context).apply {
             setPadding(0, dp(12), 0, dp(12))
-            addView(btn("Activate admin", INK, 0, INK, 1.5f) {
-                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(context, AdminReceiver::class.java)))
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+            addView(btn("Activate admin", INK, 0, INK, 1.5f) { addAdmin() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
             addView(btn("Enforce DNS filter", INK, 0, INK, 1.5f) {
                 toast(if (applyDns(context)) "DNS filter enforced" else "Grant WRITE_SECURE_SETTINGS via adb first")
                 refresh()
@@ -296,10 +302,11 @@ class MainActivity : Activity() {
         val admin = getSystemService(DevicePolicyManager::class.java)
             .isAdminActive(ComponentName(this, AdminReceiver::class.java))
         val perm = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
-        setRow(0, a11y, "")
-        setRow(1, admin, "")
-        setRow(2, perm, if (perm) "" else "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
-        setRow(3, dnsSet(this), DNS_HOST)
+        val dns = dnsSet(this)
+        setRow(0, a11y, if (a11y) "" else "Tap to turn on")
+        setRow(1, admin, if (admin) "" else "Tap to activate")
+        setRow(2, perm, if (perm) "" else "Needs a one-time adb grant.\nTap to copy the command and open Developer options")
+        setRow(3, dns, if (dns) DNS_HOST else "$DNS_HOST\nTap to enforce")
 
         val u = unlock()
         val open = u.phase == Phase.OPEN
@@ -356,6 +363,39 @@ class MainActivity : Activity() {
         chip.text = text
         chip.setTextColor(fg)
         chip.background = box(fill, border, 1f, 4f)
+    }
+
+    private val GRANT_CMD get() = "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
+
+    private fun rowTap(i: Int) {
+        val isAdmin = getSystemService(DevicePolicyManager::class.java).isAdminActive(ComponentName(this, AdminReceiver::class.java))
+        when (i) {
+            0 -> openAccessibility()
+            1 -> if (isAdmin) open(Settings.ACTION_SECURITY_SETTINGS) else addAdmin()
+            2 -> {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", GRANT_CMD))
+                toast("Command copied. Run it from your computer.")
+                open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            }
+            else -> {
+                toast(if (applyDns(this)) "DNS filter enforced" else "Grant WRITE_SECURE_SETTINGS via adb first")
+                refresh()
+            }
+        }
+    }
+
+    private fun open(action: String) = try { startActivity(Intent(action)) } catch (e: ActivityNotFoundException) { toast("Can't open that screen on this phone") }
+
+    private fun addAdmin() = startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(this, AdminReceiver::class.java)))
+
+    /** Straight to Blocker's own accessibility page (Android 14+), else the accessibility list. */
+    private fun openAccessibility() = try {
+        if (Build.VERSION.SDK_INT < 34) throw ActivityNotFoundException()
+        startActivity(Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+            .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(this, BlockerService::class.java).flattenToString()))
+    } catch (e: Exception) {
+        open(Settings.ACTION_ACCESSIBILITY_SETTINGS)
     }
 
     private fun canEdit() = (unlock().phase == Phase.OPEN).also { if (!it) toast("Locked. Request unlock first.") }
