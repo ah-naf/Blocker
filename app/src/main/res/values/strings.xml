@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Blocker</string>
+    <string name="service_desc">Sends you Home when a blocked app, site or Settings page is opened.</string>
+</resources>
