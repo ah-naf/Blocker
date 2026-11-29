@@ -41,18 +41,18 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 
-private val BG = Color.parseColor("#ECE9E1")
-private val CARD = Color.parseColor("#F6F4EE")
-private val INK = Color.parseColor("#17160F")
-private val LINE = Color.parseColor("#C9C5B8")
-private val DIV = Color.parseColor("#DDD9CD")
-private val MUTED = Color.parseColor("#5E5B50")
-private val PAPER = Color.parseColor("#F3F0E8")
-private val DIM = Color.parseColor("#CFCABB")
-private val SUB = Color.parseColor("#E4E0D4")
-private val RULE = Color.parseColor("#8F8A7A")
-private val HATCH = Color.parseColor("#5C5848")
-private val ACCENT = Color.parseColor("#F26A2E")
+val BG = Color.parseColor("#ECE9E1")
+val CARD = Color.parseColor("#F6F4EE")
+val INK = Color.parseColor("#17160F")
+val LINE = Color.parseColor("#C9C5B8")
+val DIV = Color.parseColor("#DDD9CD")
+val MUTED = Color.parseColor("#5E5B50")
+val PAPER = Color.parseColor("#F3F0E8")
+val DIM = Color.parseColor("#CFCABB")
+val SUB = Color.parseColor("#E4E0D4")
+val RULE = Color.parseColor("#8F8A7A")
+val HATCH = Color.parseColor("#5C5848")
+val ACCENT = Color.parseColor("#F26A2E")
 
 class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())
@@ -127,6 +127,8 @@ class MainActivity : Activity() {
         }
         setContentView(list)
         renderChips()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onResume() {
@@ -236,6 +238,7 @@ class MainActivity : Activity() {
         add(sub, top = 16)
         unlockBtn = btn("", INK, ACCENT, ACCENT, 1.5f, 52, 15f) {
             if (unlock().phase == Phase.LOCKED) prefs().edit().putLong(KEY_UNLOCK_REQ, System.currentTimeMillis()).apply()
+            startActivity(Intent(context, CooldownActivity::class.java))
             refresh()
         }
         add(unlockBtn, top = 16)
@@ -342,8 +345,7 @@ class MainActivity : Activity() {
         }
         caption.visibility = if (caption.text.isEmpty()) View.GONE else View.VISIBLE
         val locked = u.phase == Phase.LOCKED
-        unlockBtn.text = when (u.phase) { Phase.LOCKED -> "Request unlock"; Phase.WAITING -> "Cooldown running"; Phase.OPEN -> "Unlocked" }
-        unlockBtn.isEnabled = locked
+        unlockBtn.text = when (u.phase) { Phase.LOCKED -> "Request unlock"; Phase.WAITING -> "View cooldown"; Phase.OPEN -> "View window" }
         unlockBtn.setTextColor(if (locked) INK else DIM)
         unlockBtn.background = if (locked) box(ACCENT, ACCENT, 1.5f, 6f) else box(0, HATCH, 1.5f, 6f)
 

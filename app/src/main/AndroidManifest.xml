@@ -4,6 +4,8 @@
     <!-- Granted once via: adb shell pm grant com.example.blocker android.permission.WRITE_SECURE_SETTINGS -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -32,6 +34,11 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="" />
+
+        <activity
+            android:name=".CooldownActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
 
         <service
             android:name=".BlockerService"
