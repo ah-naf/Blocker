@@ -40,12 +40,11 @@ class BlockerService : AccessibilityService() {
         val p = prefs()
         when {
             pkg == packageName -> return
-            pkg in ALWAYS_BLOCKED || pkg in p.strings(KEY_APPS) ->
-                block("${label(pkg)} ${if (pkg in ALWAYS_BLOCKED) "can't be opened while Blocker is on." else "is on your block list."}")
+            pkg in p.strings(KEY_APPS) -> block("${label(pkg)} is on your block list.")
             pkg == CHROME -> {
                 val url = rootInActiveWindow?.findAccessibilityNodeInfosByViewId(CHROME_URL_BAR)
                     ?.firstOrNull()?.text?.toString() ?: return
-                if (isBlockedUrl(url, p.strings(KEY_DOMAINS) + ALWAYS_BLOCKED_DOMAINS)) block("This site is on your block list.")
+                if (isBlockedUrl(url, p.strings(KEY_DOMAINS))) block("This site is on your block list.")
             }
             pkg == SETTINGS && unlock().phase != Phase.OPEN -> {
                 val root = rootInActiveWindow ?: return

@@ -72,6 +72,9 @@ class MainActivity : Activity() {
     private lateinit var mono7: Typeface
 
     private lateinit var apps: List<ResolveInfo>
+    private lateinit var labels: Map<String, String>
+    private var shown: List<ResolveInfo> = emptyList()
+    private var query = ""
     private lateinit var adapter: BaseAdapter
     private val selected = mutableSetOf<String>()
     private var lastOpen: Boolean? = null
@@ -79,6 +82,7 @@ class MainActivity : Activity() {
     private class StatusRow(val led: View, val detail: TextView, val pill: TextView)
     private val rows = mutableListOf<StatusRow>()
 
+    private lateinit var protection: View
     private lateinit var chip: TextView
     private lateinit var big: TextView
     private lateinit var caption: TextView
@@ -108,15 +112,17 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(48))
         }
         list.addHeaderView(header(), null, false)
+        labels = apps.associate { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
         adapter = AppAdapter()
+        rebuild()
         list.adapter = adapter
         list.setOnItemClickListener { _, _, pos, _ ->
-            val pkg = apps[pos - list.headerViewsCount].activityInfo.packageName
+            val pkg = shown[pos - list.headerViewsCount].activityInfo.packageName
             val s = prefs().strings(KEY_APPS)
             // Adding is always allowed; removing needs the unlock window.
             if (pkg in s && !canEdit()) return@setOnItemClickListener
             prefs().put(KEY_APPS, if (pkg in s) s - pkg else s + pkg)
-            adapter.notifyDataSetChanged()
+            rebuild()
             refresh()
         }
         setContentView(list)
@@ -139,7 +145,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(28), dp(20), dp(8))
         add(tv("Self Control", 30f, grotesk, INK, -0.02f))
-        add(statusSection(), top = 28)
+        add(statusSection().also { protection = it }, top = 28)
         add(unlockPanel(), top = 28)
         add(listsSection(), top = 28)
         add(LinearLayout(context).apply {
@@ -148,6 +154,17 @@ class MainActivity : Activity() {
             blockedCount = tv("", 12f, mono4, MUTED)
             addView(blockedCount)
         }, top = 28)
+        add(field("Search apps").apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    query = e?.toString().orEmpty()
+                    rebuild()
+                }
+            })
+        }, top = 12)
     }
 
     private fun statusSection(): View = LinearLayout(this).apply {
@@ -230,25 +247,14 @@ class MainActivity : Activity() {
         add(btn("Block social media preset", PAPER, INK, INK, 0f, 52, 15f) {
             prefs().put(KEY_APPS, prefs().strings(KEY_APPS) + PRESET_APPS)
             prefs().put(KEY_DOMAINS, prefs().strings(KEY_DOMAINS) + PRESET_DOMAINS)
-            adapter.notifyDataSetChanged()
+            rebuild()
             renderChips()
             refresh()
         }, top = 16)
         add(label("Domains"), top = 16)
         chips = FlowLayout(context, dp(8))
         add(chips, top = 12)
-        val input = EditText(context).apply {
-            hint = "example.com"
-            setHintTextColor(MUTED)
-            setTextColor(INK)
-            typeface = mono4
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setSingleLine()
-            background = box(CARD, INK, 1.5f, 6f)
-            setPadding(dp(14), 0, dp(14), 0)
-            minHeight = dp(48)
-        }
+        val input = field("example.com")
         add(input, top = 12)
         add(LinearLayout(context).apply {
             addView(btn("Add domain", INK, 0, INK, 1.5f) {
@@ -307,6 +313,8 @@ class MainActivity : Activity() {
         setRow(1, admin, if (admin) "" else "Tap to activate")
         setRow(2, perm, if (perm) "" else "Needs a one-time adb grant.\nTap to copy the command and open Developer options")
         setRow(3, dns, if (dns) DNS_HOST else "$DNS_HOST\nTap to enforce")
+        // Nothing to fix: hide the card. It comes back as soon as any item turns off.
+        protection.visibility = if (a11y && admin && perm && dns) View.GONE else View.VISIBLE
 
         val u = unlock()
         val open = u.phase == Phase.OPEN
@@ -404,11 +412,20 @@ class MainActivity : Activity() {
 
     // ---- app list ----
 
+    /** Blocked apps first, then the rest A-Z; filtered by the search box. */
+    private fun rebuild() {
+        val blocked = prefs().strings(KEY_APPS)
+        val q = query.trim()
+        shown = apps.filter { q.isEmpty() || labels[it.activityInfo.packageName].orEmpty().contains(q, ignoreCase = true) }
+            .sortedByDescending { it.activityInfo.packageName in blocked }
+        adapter.notifyDataSetChanged()
+    }
+
     private class Holder(val icon: ImageView, val name: TextView, val lock: ImageView, val check: CheckBox)
 
     private inner class AppAdapter : BaseAdapter() {
-        override fun getCount() = apps.size
-        override fun getItem(i: Int) = apps[i]
+        override fun getCount() = shown.size
+        override fun getItem(i: Int) = shown[i]
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, v: View?, p: ViewGroup): View {
             val row = v ?: LinearLayout(p.context).apply {
@@ -435,12 +452,12 @@ class MainActivity : Activity() {
                 })
                 tag = Holder(icon, name, lock, check)
             }
-            val a = apps[i]
+            val a = shown[i]
             val hd = row.tag as Holder
             val on = a.activityInfo.packageName in prefs().strings(KEY_APPS)
             val locked = on && unlock().phase != Phase.OPEN
             hd.icon.setImageDrawable(a.loadIcon(packageManager))
-            hd.name.text = a.loadLabel(packageManager)
+            hd.name.text = labels[a.activityInfo.packageName]
             hd.check.isChecked = on
             hd.check.isEnabled = !locked
             hd.lock.visibility = if (locked) View.VISIBLE else View.GONE
@@ -473,6 +490,19 @@ class MainActivity : Activity() {
         setTextColor(color)
         letterSpacing = spacing
         includeFontPadding = false
+    }
+
+    private fun field(hint: String) = EditText(this).apply {
+        this.hint = hint
+        setHintTextColor(MUTED)
+        setTextColor(INK)
+        typeface = mono4
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        setSingleLine()
+        background = box(CARD, INK, 1.5f, 6f)
+        setPadding(dp(14), 0, dp(14), 0)
+        minHeight = dp(48)
     }
 
     private fun label(s: String, color: Int = MUTED) = tv(s.uppercase(), 12f, mono5, color, 0.1f)

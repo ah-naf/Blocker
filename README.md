@@ -26,7 +26,7 @@ Note: `adb shell am force-stop com.example.blocker` switches the accessibility s
 5. **Hand the USB-debugging toggle to a friend, or turn Developer options off.**
    Anyone with adb can `pm revoke`, clear data, or uninstall. The cooldown does nothing against adb.
 
-The Protection card at the top shows ON/OFF for Accessibility, Device admin, `WRITE_SECURE_SETTINGS` and Private DNS.
+The Protection card at the top shows ON/OFF for Accessibility, Device admin, `WRITE_SECURE_SETTINGS` and Private DNS. Tap a row to open the screen that turns it on. The card hides itself when all four are ON.
 If the permission is missing, the card shows the exact adb command.
 
 ## Xiaomi / Redmi (HyperOS, MIUI)
@@ -39,8 +39,8 @@ Without these the service connects but gets no events, so nothing is blocked:
 Every block opens a full-screen "Blocked" notice that names the app, site or page. Back or "Back to home" goes Home.
 
 - **Apps** you tick in the list: sent Home when opened.
-- **Chrome URL bar** (`com.android.chrome:id/url_bar`): blocked if the host is a blocked domain or a subdomain of one, or the text contains a keyword (porn, xxx, xvideos, pornhub, xnxx, xhamster, redtube, youporn). The bar only shows the host, so archive, cache, translate and web-proxy sites (web.archive.org, archive.ph, translate.google.com, …) are always blocked too; they would hide the real site.
-- **Always blocked, not editable**: Play Store, package installers (no replacement apps, no uninstall dialog), Firefox, Brave, Opera, Tor/Orbot, common VPN apps.
+- **Chrome URL bar** (`com.android.chrome:id/url_bar`): blocked if the host is a blocked domain or a subdomain of one, or the text contains a keyword (porn, xxx, xvideos, pornhub, xnxx, xhamster, redtube, youporn). The bar only shows the host, so add archive, cache, translate and web-proxy sites (web.archive.org, archive.ph, translate.google.com, …) to your domain list if you need them closed: they can hide the real site.
+- **Nothing is blocked by default**, except the Chrome porn keywords above. Add apps and domains yourself, or tap "Block social media preset". Blocked apps are pinned to the top of the app list; a search box filters it. Play Store, installers, other browsers and VPN apps are open until you add them.
 - **Porn at the DNS level**: CleanBrowsing adult filter via Private DNS.
 - **Three Settings pages**, while locked: Blocker's App info (Clear data / Force stop / Uninstall), Blocker's accessibility toggle page, and the Private DNS dialog. Matched by page title (see limits).
 
@@ -53,8 +53,8 @@ Tap **Request unlock** → 10 minute cooldown → 5 minute open window.
 ## Known limits
 - **adb defeats everything** (see setup step 5). Clearing app data resets the unlock timer, and the timer uses the wall clock. Settings page blocking means only adb can clear data.
 - **Settings matching is by English page title** on Samsung/AOSP layouts (`action_bar`, `collapsing_app_bar`, `alertTitle`). Other languages, OEMs or OS updates can break it. Re-test after updates.
-- **Not blocked in Settings:** the Accessibility list, VPN, Developer options, and Device admin deactivation. Someone with Settings access can switch the accessibility service off or deactivate the admin. Uninstall is still stopped by the blocked package installer and the blocked App info page.
-- **Browsers:** other browsers with their own DoH bypass Private DNS. Firefox/Brave/Opera/Tor are blocked, but a new browser isn't until you add it.
+- **Not blocked in Settings:** the Accessibility list, VPN, Developer options, and Device admin deactivation. Someone with Settings access can switch the accessibility service off or deactivate the admin. Uninstall is stopped by Device admin while it's active and by the blocked App info page.
+- **Browsers:** other browsers with their own DoH bypass Private DNS. Browsers other than Chrome aren't inspected, so adult sites open there unless the DNS filter catches them. Add them to your app list if that's a problem.
 - **Safe mode** disables the accessibility service.
 - **DNS filter isn't 100%:** brand-new domains slip through. The Chrome keyword list is a second layer only.
 - **Chrome only:** only Chrome's URL bar is inspected. YouTube, Reddit and the like in other browsers or apps are covered only by blocking the apps. Chrome's `url_bar` id can change between versions; update the constant in `BlockerService.kt`.
