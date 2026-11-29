@@ -529,3 +529,77 @@ class LockDrawable(color: Int, private val size: Int) : Drawable() {
     override fun setColorFilter(f: ColorFilter?) { p.colorFilter = f }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
+
+const val EXTRA_REASON = "reason"
+
+/** Full-screen notice the service shows right after sending you Home. */
+class BlockedActivity : Activity() {
+    private lateinit var reason: TextView
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
+        fun font(file: String, w: Int) =
+            Typeface.Builder(assets, "fonts/$file").setFontVariationSettings("'wght' $w").build() ?: Typeface.DEFAULT
+        window.statusBarColor = INK
+        window.navigationBarColor = INK
+
+        val title = TextView(this).apply {
+            text = "Blocked"
+            typeface = font("SpaceGrotesk.ttf", 700)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
+            setTextColor(PAPER)
+            letterSpacing = -0.02f
+            includeFontPadding = false
+        }
+        reason = TextView(this).apply {
+            typeface = font("Inter.ttf", 400)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(SUB)
+            setLineSpacing(0f, 1.3f)
+        }
+        val home = Button(this).apply {
+            text = "Back to home"
+            isAllCaps = false
+            typeface = font("Inter.ttf", 600)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(INK)
+            stateListAnimator = null
+            background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(6).toFloat() }
+            minHeight = dp(52)
+            setOnClickListener { goHome() }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(INK)
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(title)
+                addView(reason, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(home, LinearLayout.LayoutParams(-1, -2))
+        })
+        window.insetsController?.setSystemBarsAppearance(0,
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        show(intent)
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        show(i)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = goHome()
+
+    private fun goHome() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
+    private fun show(i: Intent) {
+        reason.text = i.getStringExtra(EXTRA_REASON) ?: "This is on your block list."
+    }
+}

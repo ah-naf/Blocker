@@ -40,11 +40,12 @@ class BlockerService : AccessibilityService() {
         val p = prefs()
         when {
             pkg == packageName -> return
-            pkg in ALWAYS_BLOCKED || pkg in p.strings(KEY_APPS) -> home()
+            pkg in ALWAYS_BLOCKED || pkg in p.strings(KEY_APPS) ->
+                block("${label(pkg)} ${if (pkg in ALWAYS_BLOCKED) "can't be opened while Blocker is on." else "is on your block list."}")
             pkg == CHROME -> {
                 val url = rootInActiveWindow?.findAccessibilityNodeInfosByViewId(CHROME_URL_BAR)
                     ?.firstOrNull()?.text?.toString() ?: return
-                if (isBlockedUrl(url, p.strings(KEY_DOMAINS))) home()
+                if (isBlockedUrl(url, p.strings(KEY_DOMAINS))) block("This site is on your block list.")
             }
             pkg == SETTINGS && unlock().phase != Phase.OPEN -> {
                 val root = rootInActiveWindow ?: return
@@ -56,12 +57,26 @@ class BlockerService : AccessibilityService() {
                 // Title == app name is Blocker's own accessibility page (the on/off toggle).
                 if (title.contains(name, ignoreCase = true) || title.contains("Private DNS", ignoreCase = true) || (title.contains("App info", ignoreCase = true) &&
                         StringBuilder().also { collectText(root, it) }.contains(name, ignoreCase = true))
-                ) home()
+                ) block("Locked. Request unlock in Blocker to open this page.")
             }
         }
     }
 
-    private fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
+    private var lastBlock = 0L
+
+    // The Blocked screen covers the app; its Back / "Back to home" go Home.
+    private fun block(reason: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastBlock < 1000) return
+        lastBlock = now
+        startActivity(Intent(this, BlockedActivity::class.java).putExtra(EXTRA_REASON, reason).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun label(pkg: String) = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
 }
 
 private fun collectText(n: AccessibilityNodeInfo, sb: StringBuilder) {

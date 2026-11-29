@@ -1,7 +1,7 @@
 # Blocker
 
 Self-control tool for your own phone. Kotlin, minSdk 29, targetSdk 34, no dependencies.
-Package: `com.example.blocker`.
+Package `com.example.blocker`, app name "Blocker", screen title "Self Control".
 
 ## Build / install
 Needs the Android SDK (`local.properties` → `sdk.dir`) and JDK 17+.
@@ -9,32 +9,52 @@ Needs the Android SDK (`local.properties` → `sdk.dir`) and JDK 17+.
     ./gradlew assembleDebug test
     ./gradlew installDebug        # phone connected, USB debugging on
 
+Note: `adb shell am force-stop com.example.blocker` switches the accessibility service off. Turn it back on in Settings (or over adb) afterwards.
+
 ## Setup (in this order)
-1. **Device Admin** (before Accessibility, or the service bounces you out of the prompt; if already on, use `adb shell dpm set-active-admin com.example.blocker/.AdminReceiver`): open Blocker → "Activate Device Admin" → Activate. App can't be uninstalled while active.
-2. **Accessibility**: Settings → Accessibility → Blocker → on.
+1. **Device Admin**: open Blocker → "Activate admin" → Activate. While active, the app can't be uninstalled.
+   Do this before step 2: once the service runs it can bounce you out of Settings screens.
+2. **Accessibility**: Settings → Accessibility → Installed apps → Blocker → on.
    Android 13+ greys it out for sideloaded apps: Settings → Apps → Blocker → ⋮ → **Allow restricted settings**, then retry.
 3. **Private DNS**: from your computer, once:
 
        adb shell pm grant com.example.blocker android.permission.WRITE_SECURE_SETTINGS
 
-   Then tap "Enforce DNS filter". Service re-applies every minute.
-4. Tap "Block social media preset", tweak the app/domain lists.
-5. **Then hand your phone's USB-debugging toggle to a friend, or turn Developer options off.**
+   Then tap "Enforce DNS filter". The service re-applies it every minute
+   (`adult-filter-dns.cleanbrowsing.org`).
+4. Tap "Block social media preset", then adjust the app and domain lists.
+5. **Hand the USB-debugging toggle to a friend, or turn Developer options off.**
    Anyone with adb can `pm revoke`, clear data, or uninstall. The cooldown does nothing against adb.
 
-## Unlock window
-Editing = *removing* apps/domains. Adding is always allowed. Opening Settings pages that mention
-Blocker, Accessibility, Device admin, Private DNS, VPN or Developer options is also blocked.
-Tap "Request unlock" → 10 min wait → 5 min open.
+The Protection card at the top shows ON/OFF for Accessibility, Device admin, `WRITE_SECURE_SETTINGS` and Private DNS.
+If the permission is missing, the card shows the exact adb command.
 
-## Always blocked (not editable)
-Play Store, package installers, Firefox, Brave, Opera, Tor/Orbot, common VPN apps.
+## What it blocks
+Every block opens a full-screen "Blocked" notice that names the app, site or page. Back or "Back to home" goes Home.
+
+- **Apps** you tick in the list: sent Home when opened.
+- **Chrome URL bar** (`com.android.chrome:id/url_bar`): sent Home if the host is a blocked domain or a subdomain of one, or the text contains a keyword (porn, xxx, xvideos, pornhub, xnxx, xhamster, redtube, youporn).
+- **Always blocked, not editable**: Play Store, package installers (no replacement apps, no uninstall dialog), Firefox, Brave, Opera, Tor/Orbot, common VPN apps.
+- **Porn at the DNS level**: CleanBrowsing adult filter via Private DNS.
+- **Three Settings pages**, while locked: Blocker's App info (Clear data / Force stop / Uninstall), Blocker's accessibility toggle page, and the Private DNS dialog. Matched by page title (see limits).
+
+## Unlock window
+Tap **Request unlock** → 10 minute cooldown → 5 minute open window.
+- Adding apps or domains is always allowed.
+- Removing apps or domains, and opening the three protected Settings pages, needs the open window.
+- The timeline on the Unlock card shows the wait (hatched), the open window (orange) and where you are.
 
 ## Known limits
-- Other browsers with their own DoH bypass Private DNS (Firefox/Brave/Opera are blocked, but a new browser is not until you add it).
-- adb access defeats everything (see step 5). Clearing app data resets the unlock timer; Settings is blocked so only adb can do it.
-- Safe mode disables the accessibility service; a reboot into safe mode is a bypass.
-- CleanBrowsing's filter isn't 100%: brand-new domains slip through. Chrome keyword list is a second layer only.
-- Only Chrome's URL bar is inspected. YouTube/Reddit etc. in other browsers/apps are covered only by blocking the apps themselves.
-- Chrome's `url_bar` view id can change across versions; update the constant in `BlockerService.kt`.
-- OEM Settings apps with a different package than `com.android.settings` aren't covered.
+- **adb defeats everything** (see setup step 5). Clearing app data resets the unlock timer, and the timer uses the wall clock. Settings page blocking means only adb can clear data.
+- **Settings matching is by English page title** on Samsung/AOSP layouts (`action_bar`, `collapsing_app_bar`, `alertTitle`). Other languages, OEMs or OS updates can break it. Re-test after updates.
+- **Not blocked in Settings:** the Accessibility list, VPN, Developer options, and Device admin deactivation. Someone with Settings access can switch the accessibility service off or deactivate the admin. Uninstall is still stopped by the blocked package installer and the blocked App info page.
+- **Browsers:** other browsers with their own DoH bypass Private DNS. Firefox/Brave/Opera/Tor are blocked, but a new browser isn't until you add it.
+- **Safe mode** disables the accessibility service.
+- **DNS filter isn't 100%:** brand-new domains slip through. The Chrome keyword list is a second layer only.
+- **Chrome only:** only Chrome's URL bar is inspected. YouTube, Reddit and the like in other browsers or apps are covered only by blocking the apps. Chrome's `url_bar` id can change between versions; update the constant in `BlockerService.kt`.
+- Settings packages other than `com.android.settings` aren't covered.
+
+## Layout
+- `Logic.kt`: blocklists, URL/keyword matching, unlock timing, DNS helpers (unit-tested).
+- `BlockerService.kt`: accessibility service and device-admin receiver.
+- `MainActivity.kt`: the whole UI, built in code. Fonts (Space Grotesk, Inter, JetBrains Mono, OFL) are in `app/src/main/assets/fonts`.
