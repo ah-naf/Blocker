@@ -1,3 +1,10 @@
 <resources>
-    <style name="Theme.Blocker" parent="android:Theme.DeviceDefault.Light.DarkActionBar" />
+    <style name="Theme.Blocker" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">#ECE9E1</item>
+        <item name="android:colorBackground">#ECE9E1</item>
+        <item name="android:statusBarColor">#ECE9E1</item>
+        <item name="android:navigationBarColor">#ECE9E1</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>
