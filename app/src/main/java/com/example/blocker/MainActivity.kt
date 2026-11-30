@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         sub = tv("", 14f, inter4, SUB).apply { setLineSpacing(0f, 1.3f) }
         add(sub, top = 16)
         unlockBtn = btn("", INK, ACCENT, ACCENT, 1.5f, 52, 15f) {
-            if (unlock().phase == Phase.LOCKED) prefs().edit().putLong(KEY_UNLOCK_REQ, System.currentTimeMillis()).apply()
+            if (unlock().phase == Phase.LOCKED) requestUnlock()
             startActivity(Intent(context, CooldownActivity::class.java))
             refresh()
         }
@@ -321,7 +321,7 @@ class MainActivity : Activity() {
 
         val u = unlock()
         val open = u.phase == Phase.OPEN
-        val t = (u.msLeft / 1000).let { "%02d:%02d".format(it / 60, it % 60) }
+        val t = formatTime(u.msLeft)
         val total = (WAIT_MS + OPEN_MS).toFloat()
         when (u.phase) {
             Phase.LOCKED -> {

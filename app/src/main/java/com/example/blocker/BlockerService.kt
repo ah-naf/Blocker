@@ -6,14 +6,27 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.admin.DeviceAdminReceiver
-import android.content.SharedPreferences
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 class AdminReceiver : DeviceAdminReceiver()
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            context.clearUnlock()
+            applyDns(context)
+        }
+    }
+}
 
 private const val CHROME = "com.android.chrome"
 private const val CHROME_URL_BAR = "com.android.chrome:id/url_bar"
@@ -41,9 +54,19 @@ class BlockerService : AccessibilityService() {
     }
     // Held in a field: SharedPreferences keeps only a weak reference to listeners.
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == KEY_UNLOCK_REQ) {
+        if (key == KEY_UNLOCK_ELAPSED || key == KEY_UNLOCK_BOOT) {
             h.removeCallbacks(unlockTick)
             h.post(unlockTick)
+            requestTileUpdate(this)
+        }
+    }
+    private val timeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_TIME_CHANGED) {
+                h.removeCallbacks(unlockTick)
+                h.post(unlockTick)
+                requestTileUpdate(this@BlockerService)
+            }
         }
     }
 
@@ -53,7 +76,11 @@ class BlockerService : AccessibilityService() {
         nm.createNotificationChannel(NotificationChannel(CH_COOLDOWN, "Unlock cooldown", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_OPEN, "Unlock window", NotificationManager.IMPORTANCE_HIGH))
         prefs().registerOnSharedPreferenceChangeListener(prefListener)
+        val timeFilter = IntentFilter(Intent.ACTION_TIME_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(timeReceiver, timeFilter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(timeReceiver, timeFilter)
         h.post(unlockTick)
+        requestTileUpdate(this)
     }
 
     /** Cooldown: ongoing progress notification, refreshed every second. Open: one alert that expires with the window. */
@@ -68,11 +95,10 @@ class BlockerService : AccessibilityService() {
             Phase.WAITING -> {
                 openPosted = false
                 nm.cancel(ID_OPEN)
-                val left = (u.msLeft / 1000).let { "%d:%02d".format(it / 60, it % 60) }
                 nm.notify(ID_COOLDOWN, Notification.Builder(this, CH_COOLDOWN)
                     .setSmallIcon(R.drawable.ic_stat_lock).setColor(ACCENT)
                     .setContentTitle("Cooldown running")
-                    .setContentText("Unlock window opens in $left")
+                    .setContentText("Unlock window opens in ${formatTime(u.msLeft)}")
                     .setProgress((WAIT_MS / 1000).toInt(), ((WAIT_MS - u.msLeft) / 1000).toInt(), false)
                     .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
                     .setCategory(Notification.CATEGORY_PROGRESS)
@@ -102,6 +128,7 @@ class BlockerService : AccessibilityService() {
         h.removeCallbacks(dnsLoop)
         h.removeCallbacks(unlockTick)
         prefs().unregisterOnSharedPreferenceChangeListener(prefListener)
+        try { unregisterReceiver(timeReceiver) } catch (_: IllegalArgumentException) {}
         return false
     }
 
@@ -120,13 +147,13 @@ class BlockerService : AccessibilityService() {
             }
             pkg == SETTINGS && unlock().phase != Phase.OPEN -> {
                 val root = rootInActiveWindow ?: return
-                // Only Blocker's own pages (App info: Clear data/Uninstall; accessibility toggle), not the lists.
+                // Only Blocker's own pages (App info: Clear data/Uninstall; accessibility toggle), Private DNS, and Date & time.
                 val title = StringBuilder().also { sb ->
                     for (id in SETTINGS_TITLE_IDS) root.findAccessibilityNodeInfosByViewId(id).forEach { collectText(it, sb) }
                 }.toString()
                 val name = getString(R.string.app_name)
                 // Title == app name is Blocker's own accessibility page (the on/off toggle).
-                if (title.contains(name, ignoreCase = true) || title.contains("Private DNS", ignoreCase = true) || (title.contains("App info", ignoreCase = true) &&
+                if (isBlockedSettingsTitle(title, name) || (title.contains("App info", ignoreCase = true) &&
                         StringBuilder().also { collectText(root, it) }.contains(name, ignoreCase = true))
                 ) block("Locked. Request unlock in Blocker to open this page.")
             }

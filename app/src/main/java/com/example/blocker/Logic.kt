@@ -1,13 +1,17 @@
 package com.example.blocker
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.provider.Settings
+import android.service.quicksettings.TileService
 
 const val DNS_HOST = "adult-filter-dns.cleanbrowsing.org"
 const val KEY_APPS = "apps"
 const val KEY_DOMAINS = "domains"
-const val KEY_UNLOCK_REQ = "unlockReq"
+const val KEY_UNLOCK_ELAPSED = "unlockElapsed"
+const val KEY_UNLOCK_BOOT = "unlockBoot"
 
 const val WAIT_MS = 10 * 60_000L
 const val OPEN_MS = 5 * 60_000L
@@ -36,12 +40,11 @@ fun isBlockedUrl(text: String, domains: Set<String>, keywords: List<String> = PO
 enum class Phase { LOCKED, WAITING, OPEN }
 data class Unlock(val phase: Phase, val msLeft: Long)
 
-// ponytail: timestamps live in SharedPreferences and use the wall clock, so clearing app data (or
-// changing the clock) bypasses this. Settings is blocked, so only adb can do it. Move the state
-// somewhere you can't reach if that ever matters.
-fun unlockState(now: Long, requestedAt: Long): Unlock {
-    if (requestedAt <= 0 || now < requestedAt) return Unlock(Phase.LOCKED, 0)
-    val e = now - requestedAt
+// Timestamps use SystemClock.elapsedRealtime() + BOOT_COUNT so clock changes cannot skip the wait,
+// and reboots (which reset elapsedRealtime) invalidate any active cooldown or open window.
+fun unlockState(nowElapsed: Long, requestedElapsed: Long, nowBoot: Int = 0, requestedBoot: Int = 0): Unlock {
+    if (requestedElapsed <= 0 || nowElapsed < requestedElapsed || nowBoot != requestedBoot) return Unlock(Phase.LOCKED, 0)
+    val e = nowElapsed - requestedElapsed
     return when {
         e < WAIT_MS -> Unlock(Phase.WAITING, WAIT_MS - e)
         e < WAIT_MS + OPEN_MS -> Unlock(Phase.OPEN, WAIT_MS + OPEN_MS - e)
@@ -49,10 +52,56 @@ fun unlockState(now: Long, requestedAt: Long): Unlock {
     }
 }
 
+fun formatTime(ms: Long): String {
+    val s = ms.coerceAtLeast(0L) / 1000
+    return "%02d:%02d".format(s / 60, s % 60)
+}
+
+fun isBlockedSettingsTitle(title: String, appName: String): Boolean =
+    title.contains(appName, ignoreCase = true) ||
+        title.contains("Private DNS", ignoreCase = true) ||
+        title.contains("Date & time", ignoreCase = true) ||
+        title.contains("Date and time", ignoreCase = true) ||
+        title.contains("Set date", ignoreCase = true) ||
+        title.contains("Set time", ignoreCase = true)
+
 fun Context.prefs(): SharedPreferences = getSharedPreferences("blocker", Context.MODE_PRIVATE)
 fun SharedPreferences.strings(k: String): Set<String> = getStringSet(k, emptySet()) ?: emptySet()
 fun SharedPreferences.put(k: String, v: Set<String>) = edit().putStringSet(k, v).apply()
-fun Context.unlock() = unlockState(System.currentTimeMillis(), prefs().getLong(KEY_UNLOCK_REQ, 0))
+fun Context.bootCount(): Int = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+fun Context.unlock(): Unlock {
+    val p = prefs()
+    return unlockState(
+        SystemClock.elapsedRealtime(),
+        p.getLong(KEY_UNLOCK_ELAPSED, 0),
+        bootCount(),
+        p.getInt(KEY_UNLOCK_BOOT, -2),
+    )
+}
+
+fun Context.requestUnlock() {
+    prefs().edit()
+        .putLong(KEY_UNLOCK_ELAPSED, maxOf(1L, SystemClock.elapsedRealtime()))
+        .putInt(KEY_UNLOCK_BOOT, bootCount())
+        .apply()
+    requestTileUpdate(this)
+}
+
+fun Context.clearUnlock() {
+    prefs().edit()
+        .remove(KEY_UNLOCK_ELAPSED)
+        .remove(KEY_UNLOCK_BOOT)
+        .apply()
+    requestTileUpdate(this)
+}
+
+fun requestTileUpdate(c: Context) {
+    try {
+        TileService.requestListeningState(c, ComponentName(c, BlockerTileService::class.java))
+    } catch (_: Exception) {
+    }
+}
 
 fun dnsSet(c: Context): Boolean =
     Settings.Global.getString(c.contentResolver, "private_dns_mode") == "hostname" &&

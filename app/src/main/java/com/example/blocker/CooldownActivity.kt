@@ -88,8 +88,7 @@ class CooldownView(c: Context) : View(c) {
     private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
 
     override fun onDraw(cv: Canvas) {
-        val now = System.currentTimeMillis()
-        val u = unlockState(now, context.prefs().getLong(KEY_UNLOCK_REQ, 0))
+        val u = context.unlock()
         val up = SystemClock.uptimeMillis()
         if (u.phase != lastPhase) { lastPhase = u.phase; started = up } // restart the entry sweep on every phase change
 
@@ -124,7 +123,7 @@ class CooldownView(c: Context) : View(c) {
             }
         }
 
-        val s = (u.msLeft / 1000).let { "%02d:%02d".format(it / 60, it % 60) }
+        val s = formatTime(u.msLeft)
         val (head, big, cap, text) = when (u.phase) {
             Phase.WAITING -> Four("COOLDOWN", s, "until the window opens", "Lists and Settings stay locked until the ring is full. Then they open for 5 minutes.")
             Phase.OPEN -> Four("WINDOW OPEN", s, "left in the window", "Lists and Settings are open. They lock again when the ring is empty.")

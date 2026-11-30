@@ -36,6 +36,26 @@ class LogicTest {
         assertEquals(Unlock(Phase.OPEN, OPEN_MS), unlockState(r + WAIT_MS, r))
         assertEquals(Unlock(Phase.OPEN, 1), unlockState(r + WAIT_MS + OPEN_MS - 1, r))
         assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r + WAIT_MS + OPEN_MS, r))
-        assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r - 1, r)) // clock went backwards
+        assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r - 1, r)) // monotonic clock went backwards
+        assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r + 1000, r, nowBoot = 4, requestedBoot = 3)) // rebooted
+    }
+
+    @Test fun timeFormatting() {
+        assertEquals("00:00", formatTime(0))
+        assertEquals("00:00", formatTime(-500))
+        assertEquals("04:12", formatTime(252_900))
+        assertEquals("10:00", formatTime(WAIT_MS))
+    }
+
+    @Test fun settingsTitleBlocking() {
+        assertTrue(isBlockedSettingsTitle("Blocker", "Blocker"))
+        assertTrue(isBlockedSettingsTitle("Private DNS", "Blocker"))
+        assertTrue(isBlockedSettingsTitle("Date & time", "Blocker"))
+        assertTrue(isBlockedSettingsTitle("Date and time", "Blocker"))
+        assertTrue(isBlockedSettingsTitle("Set date", "Blocker"))
+        assertTrue(isBlockedSettingsTitle("Set time", "Blocker"))
+        assertFalse(isBlockedSettingsTitle("Display", "Blocker"))
+        assertFalse(isBlockedSettingsTitle("Screen timeout", "Blocker"))
+        assertFalse(isBlockedSettingsTitle("App info", "Blocker"))
     }
 }
