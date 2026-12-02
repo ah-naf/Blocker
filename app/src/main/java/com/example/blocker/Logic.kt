@@ -231,6 +231,7 @@ fun Context.recordAttempt(): Int {
     val p = prefs()
     val today = dayKey()
     val n = (if (p.getInt(KEY_ATTEMPT_DAY, 0) == today) p.getInt(KEY_ATTEMPTS, 0) else 0) + 1
+    logAttempt(today)
     p.edit().putInt(KEY_ATTEMPT_DAY, today).putInt(KEY_ATTEMPTS, n).apply()
     return n
 }

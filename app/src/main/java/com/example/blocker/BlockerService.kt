@@ -126,8 +126,9 @@ class BlockerService : AccessibilityService() {
         val p = prefs()
         val today = dayKey()
         val budget = budgetMin()
+        val (used, top) = minutesToday()
+        logMinutes(used, budget)
         if (alertOn(KEY_ALERT_NUDGE)) {
-            val (used, top) = minutesToday()
             val level = nudgeLevel(used, budget, warnFirst(), warnSecond())
             val sent = if (p.getInt(KEY_NUDGE_DAY, 0) == today) p.getInt(KEY_NUDGE_LEVEL, 0) else 0
             if (level > sent) {

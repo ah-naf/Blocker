@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blocker.AppModel
+import com.example.blocker.Streaks
 import com.example.blocker.UsageReport
 import com.example.blocker.categoryName
 import com.example.blocker.fmtMinutes
@@ -42,6 +43,7 @@ import com.example.blocker.ui.OutlineTitle
 import com.example.blocker.ui.Receipt
 import com.example.blocker.ui.SealType
 import com.example.blocker.ui.SectionLabel
+import com.example.blocker.ui.Vermilion
 import com.example.blocker.ui.brutal
 import com.example.blocker.ui.hardShadow
 import java.text.SimpleDateFormat
@@ -77,6 +79,7 @@ fun HistoryScreen(model: AppModel) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item { OutlineTitle("HISTORY", fill = Lime) }
+        item { StreakCard(model.streaks) }
 
         if (!model.protection.usage) {
             item { UsageAccessCard() }
@@ -134,6 +137,49 @@ fun HistoryScreen(model: AppModel) {
         }
 
         patternNote(model)?.let { note -> item { PatternNote(note) } }
+    }
+}
+
+/** Two rubber stamps on a receipt: days with no tries on blocked apps, and days under the screen-time goal. */
+@Composable
+private fun StreakCard(s: Streaks) {
+    Column(Modifier.fillMaxWidth().brutal(Receipt, shadow = 6.dp).padding(16.dp)) {
+        SectionLabel("STREAKS · DAYS IN A ROW")
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Stamp(s.clean, "CLEAN", "BEST ${s.cleanBest}", Vermilion, tilt = -5f, Modifier.weight(1f))
+            if (s.goal != null) Stamp(s.goal, "UNDER GOAL", "BEST ${s.goalBest}", Ink, tilt = 4f, Modifier.weight(1f))
+            else Stamp(null, "UNDER GOAL", "NEEDS USAGE ACCESS", Ink.copy(alpha = 0.4f), tilt = 4f, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Clean: no tries on blocked apps. Under goal: less screen time than your daily goal. Today counts while it lasts.",
+            style = SealType.Body.copy(fontSize = 11.sp, lineHeight = 15.sp),
+            color = Ink.copy(alpha = 0.7f),
+        )
+    }
+}
+
+/** "12 DAYS CLEAN" as a double-ruled rubber stamp, slightly tilted. */
+@Composable
+private fun Stamp(days: Int?, what: String, note: String, ink: Color, tilt: Float, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { rotationZ = tilt }
+                .border(4.dp, ink)
+                .padding(4.dp)
+                .border(1.5.dp, ink)
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(days?.toString() ?: "–", style = SealType.Numeral.copy(fontSize = 52.sp, lineHeight = 54.sp), color = ink, maxLines = 1)
+            Text(if (days == 1) "DAY" else "DAYS", style = SealType.Label.copy(fontSize = 11.sp), color = ink)
+            Text(what, style = SealType.Title.copy(fontSize = 15.sp), color = ink, maxLines = 1)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(note, style = SealType.Label.copy(fontSize = 10.sp), color = Ink.copy(alpha = 0.65f), maxLines = 1)
     }
 }
 

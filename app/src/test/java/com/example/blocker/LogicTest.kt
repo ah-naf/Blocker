@@ -114,4 +114,18 @@ class LogicTest {
         assertEquals(2, unlocksLeft(3, 1))
         assertEquals(0, unlocksLeft(2, 5))
     }
+
+    @Test fun streakRuns() {
+        assertEquals(0, currentRun(emptyList()))
+        assertEquals(2, currentRun(listOf(true, true, false, true)))
+        assertEquals(0, currentRun(listOf(false, true, true)))
+        assertEquals(1, currentRun(listOf(true, null, true)))
+        assertEquals(3, bestRun(listOf(true, false, true, true, true, null, true)))
+        assertEquals(0, bestRun(listOf(null, false)))
+    }
+
+    @Test fun dayKeysGoBackAcrossYears() {
+        val jan2 = java.util.Calendar.getInstance().apply { set(2026, 0, 2, 12, 0) }.timeInMillis
+        assertEquals(listOf(2026002, 2026001, 2025365), dayKeysBack(3, jan2))
+    }
 }

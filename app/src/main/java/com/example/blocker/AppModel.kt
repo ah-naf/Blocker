@@ -92,6 +92,7 @@ class AppModel(private val c: Context) {
     var notifsByApp by mutableStateOf(c.notifsByApp()); private set
     var protection by mutableStateOf(Protection()); private set
     var usage by mutableStateOf(UsageReport.EMPTY); private set
+    var streaks by mutableStateOf(Streaks.EMPTY); private set
     var onboarded by mutableStateOf(c.onboarded()); private set
     var waitMs by mutableLongStateOf(c.waitMs()); private set
     var openMs by mutableLongStateOf(c.openMs()); private set
@@ -146,6 +147,7 @@ class AppModel(private val c: Context) {
             dnsPermission = c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED,
             dns = dnsSet(c),
         )
+        streaks = c.streaks(usage, protection.usage)
         tick()
     }
 
@@ -168,10 +170,12 @@ class AppModel(private val c: Context) {
         notifsToday = c.notifsToday()
         notifsTotal = c.notifsTotal()
         notifsByApp = c.notifsByApp()
+        streaks = c.streaks(usage, protection.usage)
     }
 
     suspend fun loadUsage() {
         usage = withContext(Dispatchers.Default) { c.usageReport() }
+        streaks = c.streaks(usage, protection.usage)
     }
 
     // ---- actions ----
