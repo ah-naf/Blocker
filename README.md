@@ -49,7 +49,7 @@ Every block sends you Home and covers the screen with a "Blocked" notice that na
 - **Three Settings pages**, while locked: Blocker's App info (Clear data / Force stop / Uninstall), Blocker's accessibility toggle page, and the Private DNS dialog. Matched by page title (see limits).
 
 ## Unlock window
-Tap **Request unlock** → 10 minute cooldown → 5 minute open window.
+Tap **Request unlock** → 10 minute cooldown (5 seconds in debug builds) → 5 minute open window.
 - Adding apps or domains is always allowed.
 - Removing apps or domains, and opening the three protected Settings pages, needs the open window.
 - The timeline on the Unlock card shows the wait (hatched), the open window (orange) and where you are.

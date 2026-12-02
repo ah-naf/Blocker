@@ -13,7 +13,8 @@ const val KEY_DOMAINS = "domains"
 const val KEY_UNLOCK_ELAPSED = "unlockElapsed"
 const val KEY_UNLOCK_BOOT = "unlockBoot"
 
-const val WAIT_MS = 10 * 60_000L
+/** Cooldown before the unlock window: 5 s in debug builds, 10 min in release (see build.gradle.kts). */
+const val WAIT_MS = BuildConfig.WAIT_MS
 const val OPEN_MS = 5 * 60_000L
 
 val PRESET_APPS = setOf(
@@ -53,6 +54,9 @@ fun unlockState(nowElapsed: Long, requestedElapsed: Long, nowBoot: Int = 0, requ
         else -> Unlock(Phase.LOCKED, 0)
     }
 }
+
+/** "10 min" or "5 sec", for labels that name a duration. */
+fun durationLabel(ms: Long): String = if (ms >= 60_000) "${ms / 60_000} min" else "${ms / 1000} sec"
 
 fun formatTime(ms: Long): String {
     val s = ms.coerceAtLeast(0L) / 1000

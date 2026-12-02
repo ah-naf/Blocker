@@ -228,8 +228,8 @@ class MainActivity : Activity() {
         bar = UnlockBar(context, resources.displayMetrics.density)
         add(bar, top = 24, h = dp(28))
         add(LinearLayout(context).apply {
-            addView(tv("10 min wait", 12f, mono4, DIM), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(tv("5 min open", 12f, mono4, DIM))
+            addView(tv("${durationLabel(WAIT_MS)} wait", 12f, mono4, DIM), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(tv("${durationLabel(OPEN_MS)} open", 12f, mono4, DIM))
         }, top = 8)
         sub = tv("", 14f, inter4, SUB).apply { setLineSpacing(0f, 1.3f) }
         add(sub, top = 16)
@@ -561,7 +561,7 @@ class FlowLayout(c: Context, private val gap: Int) : ViewGroup(c) {
     }
 }
 
-/** Hatched 10 min wait (2/3) + accent 5 min open (1/3), with a marker at [marker] (0..1, <0 hides it). */
+/** Hatched wait + accent open window, sized by WAIT_MS : OPEN_MS, with a marker at [marker] (0..1, <0 hides it). */
 class UnlockBar(c: Context, private val d: Float) : View(c) {
     var marker = -1f
         set(v) { if (v != field) { field = v; invalidate() } }
@@ -569,7 +569,7 @@ class UnlockBar(c: Context, private val d: Float) : View(c) {
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat()
-        val top = 6 * d; val bot = 22 * d; val split = w * 2 / 3
+        val top = 6 * d; val bot = 22 * d; val split = w * WAIT_MS / (WAIT_MS + OPEN_MS)
         p.style = Paint.Style.FILL; p.color = ACCENT
         cv.drawRect(split, top, w, bot, p)
         cv.save(); cv.clipRect(0f, top, split, bot)

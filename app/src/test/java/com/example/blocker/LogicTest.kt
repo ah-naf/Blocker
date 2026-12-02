@@ -44,7 +44,7 @@ class LogicTest {
         assertEquals("00:00", formatTime(0))
         assertEquals("00:00", formatTime(-500))
         assertEquals("04:12", formatTime(252_900))
-        assertEquals("10:00", formatTime(WAIT_MS))
+        assertEquals("10:00", formatTime(10 * 60_000L))
     }
 
     @Test fun settingsTitleBlocking() {

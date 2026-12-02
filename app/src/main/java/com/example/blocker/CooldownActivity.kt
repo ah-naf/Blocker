@@ -127,7 +127,7 @@ class CooldownView(c: Context) : View(c) {
         val (head, big, cap, text) = when (u.phase) {
             Phase.WAITING -> Four("COOLDOWN", s, "until the window opens", "Lists and Settings stay locked until the ring is full. Then they open for 5 minutes.")
             Phase.OPEN -> Four("WINDOW OPEN", s, "left in the window", "Lists and Settings are open. They lock again when the ring is empty.")
-            Phase.LOCKED -> Four("LOCKED", "Locked", "", "Request an unlock on the main screen to start a 10 minute cooldown.")
+            Phase.LOCKED -> Four("LOCKED", "Locked", "", "Request an unlock on the main screen to start a ${durationLabel(WAIT_MS)} cooldown.")
         }
         label.color = if (open) ACCENT else DIM
         cv.drawText(head, cx, 56 * d, label)
