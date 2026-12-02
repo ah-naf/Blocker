@@ -27,13 +27,14 @@ data class Protection(
     val admin: Boolean = false,
     val usage: Boolean = false,
     val notifications: Boolean = false,
+    val notifBlock: Boolean = false,
     val autostart: Boolean? = null,
     val dnsPermission: Boolean = false,
     val dns: Boolean = false,
 ) {
     /** Every permission the app asks for is on. The adult DNS filter is optional and not counted. */
-    val complete get() = accessibility && admin && usage && notifications && autostart != false
-    val missing get() = listOf(accessibility, admin, usage, notifications, autostart != false).count { !it }
+    val complete get() = accessibility && admin && usage && notifications && notifBlock && autostart != false
+    val missing get() = listOf(accessibility, admin, usage, notifications, notifBlock, autostart != false).count { !it }
 }
 
 val isXiaomi: Boolean = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
@@ -86,6 +87,9 @@ class AppModel(private val c: Context) {
     var unlock by mutableStateOf(c.unlock()); private set
     var focusMs by mutableLongStateOf(c.focusLeft()); private set
     var attempts by mutableIntStateOf(c.attemptsToday()); private set
+    var notifsToday by mutableIntStateOf(c.notifsToday()); private set
+    var notifsTotal by mutableIntStateOf(c.notifsTotal()); private set
+    var notifsByApp by mutableStateOf(c.notifsByApp()); private set
     var protection by mutableStateOf(Protection()); private set
     var usage by mutableStateOf(UsageReport.EMPTY); private set
     var onboarded by mutableStateOf(c.onboarded()); private set
@@ -117,6 +121,7 @@ class AppModel(private val c: Context) {
         unlock = c.unlock()
         focusMs = c.focusLeft()
         attempts = c.attemptsToday()
+        notifsToday = c.notifsToday()
     }
 
     /** On resume: prefs and setup status (the person may have just changed a setting). */
@@ -130,6 +135,8 @@ class AppModel(private val c: Context) {
             autostart = c.autostartAllowed(),
             notifications = Build.VERSION.SDK_INT < 33 ||
                 c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            notifBlock = c.getSystemService(android.app.NotificationManager::class.java)
+                .isNotificationListenerAccessGranted(ComponentName(c, NotificationBlocker::class.java)),
             dnsPermission = c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED,
             dns = dnsSet(c),
         )
@@ -150,6 +157,9 @@ class AppModel(private val c: Context) {
         warnFirst = c.warnFirst()
         warnSecond = c.warnSecond()
         receiptHour = c.receiptHour()
+        notifsToday = c.notifsToday()
+        notifsTotal = c.notifsTotal()
+        notifsByApp = c.notifsByApp()
     }
 
     suspend fun loadUsage() {

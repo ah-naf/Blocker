@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blocker.AppModel
@@ -77,7 +79,68 @@ fun TodayScreen(model: AppModel, onOpenSettings: () -> Unit) {
             item { StripCard(u) }
             item { ReceiptCard(model) }
         }
+        item { NotificationsCard(model) }
         item { FocusCard(model) }
+    }
+}
+
+@Composable
+private fun NotificationsCard(model: AppModel) {
+    val ctx = LocalContext.current
+    var showApps by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().brutal(Receipt).padding(16.dp)) {
+        SectionLabel("NOTIFICATIONS BLOCKED · TODAY")
+        Spacer(Modifier.height(4.dp))
+        Text("${model.notifsToday}", style = SealType.Numeral)
+        Text("${model.notifsTotal} all time", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
+        Spacer(Modifier.height(10.dp))
+        if (model.protection.notifBlock) {
+            Text("Blocked apps can't ping you. Their notifications never reach your screen.", style = SealType.Body.copy(fontSize = 12.sp))
+        } else {
+            Text("Turn on Notification access so blocked apps can't ping you.", style = SealType.Body.copy(fontSize = 12.sp))
+            Spacer(Modifier.height(14.dp))
+            BrutalButton("TURN ON  →", { grant(ctx, model, Perm.NOTIF_BLOCK) })
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (showApps) "HIDE BY APP  ▴" else "SEE BY APP  ▾",
+            style = SealType.Label.copy(fontSize = 12.sp),
+            color = Cobalt,
+            modifier = Modifier.clickable { showApps = !showApps }.padding(vertical = 6.dp),
+        )
+        if (showApps) {
+            Spacer(Modifier.height(8.dp))
+            NotifsByApp(model)
+        }
+    }
+}
+
+@Composable
+private fun NotifsByApp(model: AppModel) {
+    val rows = model.notifsByApp
+    Column(Modifier.fillMaxWidth().border(2.5.dp, Ink).padding(12.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            SectionLabel("APP", Modifier.weight(1f))
+            SectionLabel("TODAY", Modifier.width(56.dp))
+            SectionLabel("ALL TIME", Modifier.width(64.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        if (rows.isEmpty()) Text("Nothing blocked yet.", style = SealType.Body.copy(fontSize = 12.sp))
+        rows.forEach { r ->
+            val label = model.label(r.pkg)
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(model.icon(r.pkg), label, size = 28.dp)
+                Text(
+                    label.uppercase(),
+                    style = SealType.Title.copy(fontSize = 13.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                Text("${r.today}", style = SealType.Label.copy(fontSize = 13.sp), modifier = Modifier.width(56.dp))
+                Text("${r.total}", style = SealType.Label.copy(fontSize = 13.sp), modifier = Modifier.width(64.dp))
+            }
+        }
     }
 }
 

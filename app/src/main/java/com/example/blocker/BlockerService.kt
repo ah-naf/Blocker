@@ -162,10 +162,7 @@ class BlockerService : AccessibilityService() {
 
     private val categories = HashMap<String, Int>()
 
-    /** On the block list, or a game / social / video / news app (not kept allowed) while focus mode runs. */
-    private fun sealed(pkg: String): Boolean =
-        pkg in prefs().strings(KEY_APPS) ||
-            (focusLeft() > 0 && pkg !in prefs().strings(KEY_FOCUS_ALLOW) && isDistracting(categories.getOrPut(pkg) { appCategory(pkg) }))
+    private fun sealed(pkg: String): Boolean = isSealed(pkg, categories)
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return

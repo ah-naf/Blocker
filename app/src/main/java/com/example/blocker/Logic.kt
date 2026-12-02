@@ -215,6 +215,57 @@ fun Context.recordAttempt(): Int {
 fun Context.attemptsToday(): Int =
     if (prefs().getInt(KEY_ATTEMPT_DAY, 0) == dayKey()) prefs().getInt(KEY_ATTEMPTS, 0) else 0
 
+const val KEY_NOTIF_DAY = "notifDay"
+const val KEY_NOTIFS = "notifs"
+const val KEY_NOTIFS_TOTAL = "notifsTotal"
+
+/** Counts one blocked notification from [pkg], for today and for all time, overall and per app. */
+fun Context.recordBlockedNotification(pkg: String) {
+    val today = dayKey()
+    val c = notifCounts()
+    val e = c.edit()
+    // New day: drop yesterday's per-app counts.
+    if (c.getInt(KEY_NOTIF_DAY, 0) != today) {
+        c.all.keys.filter { it.startsWith("d:") }.forEach { e.remove(it) }
+        e.putInt(KEY_NOTIF_DAY, today)
+    }
+    e.putInt("d:$pkg", c.getInt("d:$pkg", 0) + 1).putInt("t:$pkg", c.getInt("t:$pkg", 0) + 1).apply()
+    // Written last: the main prefs change is what tells the screen to reload.
+    prefs().edit()
+        .putInt(KEY_NOTIF_DAY, today)
+        .putInt(KEY_NOTIFS, notifsToday() + 1)
+        .putInt(KEY_NOTIFS_TOTAL, notifsTotal() + 1)
+        .apply()
+}
+
+/** Per-app blocked-notification counts: "d:<pkg>" today (for the day in [KEY_NOTIF_DAY]), "t:<pkg>" all time. */
+private fun Context.notifCounts(): SharedPreferences = getSharedPreferences("notif_counts", Context.MODE_PRIVATE)
+
+data class AppNotifs(val pkg: String, val today: Int, val total: Int)
+
+/** Every app with a blocked notification, most blocked today first, then most all time. */
+fun Context.notifsByApp(): List<AppNotifs> {
+    val c = notifCounts()
+    val isToday = c.getInt(KEY_NOTIF_DAY, 0) == dayKey()
+    return c.all.keys.filter { it.startsWith("t:") }.map { k ->
+        val pkg = k.removePrefix("t:")
+        AppNotifs(pkg, if (isToday) c.getInt("d:$pkg", 0) else 0, c.getInt(k, 0))
+    }.sortedWith(compareByDescending<AppNotifs> { it.today }.thenByDescending { it.total })
+}
+
+fun Context.notifsToday(): Int =
+    if (prefs().getInt(KEY_NOTIF_DAY, 0) == dayKey()) prefs().getInt(KEY_NOTIFS, 0) else 0
+
+fun Context.notifsTotal(): Int = prefs().getInt(KEY_NOTIFS_TOTAL, 0)
+
+/**
+ * On the block list, or a game / social / video / news app (not kept allowed) while focus mode runs.
+ * [categories] caches each package's category for the caller.
+ */
+fun Context.isSealed(pkg: String, categories: MutableMap<String, Int>): Boolean =
+    pkg in prefs().strings(KEY_APPS) ||
+        (focusLeft() > 0 && pkg !in prefs().strings(KEY_FOCUS_ALLOW) && isDistracting(categories.getOrPut(pkg) { appCategory(pkg) }))
+
 /** Categories a focus session seals on top of the block list. */
 fun isDistracting(category: Int): Boolean = category in setOf(
     android.content.pm.ApplicationInfo.CATEGORY_GAME,

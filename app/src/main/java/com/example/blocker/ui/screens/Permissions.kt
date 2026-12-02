@@ -31,6 +31,7 @@ import com.example.blocker.AdminReceiver
 import com.example.blocker.AppModel
 import com.example.blocker.BlockerService
 import com.example.blocker.DNS_HOST
+import com.example.blocker.NotificationBlocker
 import com.example.blocker.isXiaomi
 import com.example.blocker.openAutostart
 import com.example.blocker.ui.Ink
@@ -40,7 +41,7 @@ import com.example.blocker.ui.SealType
 import com.example.blocker.ui.Tag
 import com.example.blocker.ui.Vermilion
 
-enum class Perm { ADMIN, AUTOSTART, NOTIFICATIONS, USAGE, ACCESSIBILITY, DNS }
+enum class Perm { ADMIN, AUTOSTART, NOTIFICATIONS, NOTIF_BLOCK, USAGE, ACCESSIBILITY, DNS }
 
 private data class PermRow(val perm: Perm, val name: String, val why: String, val on: Boolean?)
 
@@ -54,6 +55,8 @@ private fun rows(model: AppModel, includeOptional: Boolean): List<PermRow> {
         add(PermRow(Perm.ADMIN, "Stop uninstalling", "Device admin. Blocker can't be removed in a weak moment.", p.admin))
         if (isXiaomi) add(PermRow(Perm.AUTOSTART, "Autostart (Xiaomi)", "Without it, Xiaomi phones stop Blocker from seeing apps open.", p.autostart))
         add(PermRow(Perm.NOTIFICATIONS, "Notifications", "Warnings, the daily summary and the unlock countdown.", p.notifications))
+        add(PermRow(Perm.NOTIF_BLOCK, "Notification access", "Hides notifications from blocked apps and counts them." +
+            if (Build.VERSION.SDK_INT >= 33) "\nGreyed out? Long-press here → ⋮ → Allow restricted settings." else "", p.notifBlock))
         add(PermRow(Perm.USAGE, "Usage access", "Lets Blocker show your screen time.", p.usage))
         add(PermRow(Perm.ACCESSIBILITY, "Accessibility", "Required. Lets Blocker see which app opens, so it can block it." +
             if (Build.VERSION.SDK_INT >= 33) "\nGreyed out? Long-press here → ⋮ → Allow restricted settings." else "", p.accessibility))
@@ -84,7 +87,7 @@ fun PermissionList(model: AppModel, includeOptional: Boolean = false, onlyMissin
                             if (row.perm == Perm.NOTIFICATIONS && !row.on!! && Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
                             else grant(ctx, model, row.perm)
                         },
-                        onLongClick = if (row.perm == Perm.ACCESSIBILITY) ({ openAppInfo(ctx) }) else null,
+                        onLongClick = if (row.perm == Perm.ACCESSIBILITY || row.perm == Perm.NOTIF_BLOCK) ({ openAppInfo(ctx) }) else null,
                     )
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -120,6 +123,15 @@ fun grant(ctx: Context, model: AppModel, perm: Perm) {
         )
         Perm.AUTOSTART -> ctx.openAutostart()
         Perm.NOTIFICATIONS -> open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+        // Straight to Blocker's own notification access page (Android 11+), else the list.
+        Perm.NOTIF_BLOCK -> try {
+            if (Build.VERSION.SDK_INT < 30) throw ActivityNotFoundException()
+            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(ctx, NotificationBlocker::class.java).flattenToString())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
         Perm.USAGE -> open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         // Straight to Blocker's own accessibility page (Android 14+), else the accessibility list.
         Perm.ACCESSIBILITY -> try {
