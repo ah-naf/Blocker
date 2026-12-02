@@ -1,5 +1,11 @@
 package com.example.blocker.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import com.example.blocker.ui.countUp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -163,18 +169,22 @@ private fun StreakCard(s: Streaks) {
 /** "12 DAYS CLEAN" as a double-ruled rubber stamp, slightly tilted. */
 @Composable
 private fun Stamp(days: Int?, what: String, note: String, ink: Color, tilt: Float, modifier: Modifier = Modifier) {
+    // Wobbles into its tilt when the tab opens; the number counts up.
+    val rot = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { rot.animateTo(tilt, spring(dampingRatio = 0.3f, stiffness = 300f)) }
+    val shown = countUp(days ?: 0)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { rotationZ = tilt }
+                .graphicsLayer { rotationZ = rot.value }
                 .border(4.dp, ink)
                 .padding(4.dp)
                 .border(1.5.dp, ink)
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(days?.toString() ?: "–", style = SealType.Numeral.copy(fontSize = 52.sp, lineHeight = 54.sp), color = ink, maxLines = 1)
+            Text(if (days == null) "–" else shown.toString(), style = SealType.Numeral.copy(fontSize = 52.sp, lineHeight = 54.sp), color = ink, maxLines = 1)
             Text(if (days == 1) "DAY" else "DAYS", style = SealType.Label.copy(fontSize = 11.sp), color = ink)
             Text(what, style = SealType.Title.copy(fontSize = 15.sp), color = ink, maxLines = 1)
         }

@@ -1,5 +1,12 @@
 package com.example.blocker.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +36,7 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun PunchStrip(values: List<Int>, nowHour: Int, modifier: Modifier = Modifier) {
+    val grow = growIn(values, values.size)
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().height(100.dp)) {
             val slot = size.width / values.size
@@ -39,7 +47,7 @@ fun PunchStrip(values: List<Int>, nowHour: Int, modifier: Modifier = Modifier) {
                 if (i > nowHour) {
                     drawCircle(Ink.copy(alpha = 0.3f), 1.5.dp.toPx(), Offset(x + bw / 2f, baseY - 3.dp.toPx()))
                 } else {
-                    val h = (v / 60f).coerceIn(0f, 1f) * (size.height - 8.dp.toPx())
+                    val h = (v / 60f).coerceIn(0f, 1f) * (size.height - 8.dp.toPx()) * barProgress(grow.value, i, values.size)
                     val barH = maxOf(h, 2.dp.toPx())
                     drawRect(
                         if (v >= 36) Vermilion else Ink,
@@ -59,6 +67,27 @@ fun PunchStrip(values: List<Int>, nowHour: Int, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+private const val BAR_MS = 420
+private const val STAGGER_MS = 28
+
+/**
+ * 0..1 clock for bars growing from the baseline, restarted when [values] change (equal lists don't restart it).
+ * Read it inside the Canvas so only the drawing repeats, not composition.
+ */
+@Composable
+private fun growIn(values: List<Int>, count: Int): Animatable<Float, AnimationVector1D> {
+    val t = remember(values) { Animatable(0f) }
+    LaunchedEffect(values) { t.animateTo(1f, tween(BAR_MS + STAGGER_MS * count, easing = LinearEasing)) }
+    return t
+}
+
+/** How far bar [i] of [count] has grown at clock [t]: each starts [STAGGER_MS] after the last, eased out. */
+private fun barProgress(t: Float, i: Int, count: Int): Float {
+    val total = BAR_MS + STAGGER_MS * count
+    val local = ((t * total - i * STAGGER_MS) / BAR_MS).coerceIn(0f, 1f)
+    return 1f - (1f - local) * (1f - local)
 }
 
 /** Short minute label for the value axis: 0, 15M, 1H, 1H30. */
@@ -87,6 +116,7 @@ fun BarChart(
     modifier: Modifier = Modifier,
     height: Dp = 220.dp,
 ) {
+    val grow = growIn(values, values.size)
     val measurer = rememberTextMeasurer()
     val axisStyle = SealType.Label.copy(fontSize = 10.sp, letterSpacing = 0.5.sp, color = Ink)
     val goalStyle = axisStyle.copy(color = Vermilion)
@@ -122,8 +152,10 @@ fun BarChart(
         val sh = minOf(shadow, bw * 0.35f)
         values.forEachIndexed { i, v ->
             if (v <= 0) return@forEachIndexed
+            val p = barProgress(grow.value, i, values.size)
+            if (p <= 0f) return@forEachIndexed
             val x = plotLeft + i * slot + (slot - bw) / 2f
-            val by = y(v)
+            val by = baseY - (baseY - y(v)) * p
             val h = baseY - by
             drawRect(Ink, Offset(x + sh, by + sh), Size(bw, h - sh))
             val fill = when {

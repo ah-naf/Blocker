@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -119,9 +121,18 @@ fun BlockScreen(info: BlockInfo, onHome: () -> Unit) {
                 )
             }
 
-            BrutalButton(
+            // Going back is the win: a quick GOOD CALL stamp, then the overlay closes.
+            var leaving by remember { mutableStateOf(false) }
+            val haptic = LocalHapticFeedback.current
+            LaunchedEffect(leaving) {
+                if (!leaving) return@LaunchedEffect
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                delay(700)
+                onHome()
+            }
+            if (leaving) GoodCallStamp() else BrutalButton(
                 text = "GO BACK HOME  →",
-                onClick = onHome,
+                onClick = { leaving = true },
                 fill = Ink,
                 content = Lime,
                 shadowColor = Paper,
@@ -167,6 +178,22 @@ private fun SealedStamp() {
                 softWrap = false,
             )
         }
+    }
+}
+
+/** Small lime stamp that pops in where the button was. */
+@Composable
+private fun GoodCallStamp() {
+    val scale = remember { Animatable(1.8f) }
+    LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 700f)) }
+    Box(
+        Modifier
+            .graphicsLayer { rotationZ = 4f; scaleX = scale.value; scaleY = scale.value }
+            .background(Lime)
+            .border(4.dp, Ink)
+            .padding(horizontal = 22.dp, vertical = 10.dp),
+    ) {
+        Text("GOOD CALL", style = SealType.Numeral.copy(fontSize = 34.sp, lineHeight = 38.sp), maxLines = 1, softWrap = false)
     }
 }
 

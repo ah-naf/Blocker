@@ -1,6 +1,10 @@
 package com.example.blocker.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -151,11 +155,15 @@ fun BrutalButton(
 
 @Composable
 fun BrutalChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.93f else 1f, tween(60), label = "chipPress")
     Box(
         modifier
+            .graphicsLayer { scaleX = press; scaleY = press }
             .background(if (selected) Ink else Color.Transparent)
             .border(2.5.dp, Ink)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .clickable(interactionSource = source, indication = null, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 11.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -305,12 +313,15 @@ fun Barcode(modifier: Modifier = Modifier, seed: Long = 7L) {
 /** Battery-style budget meter. Last 20% of segments turn vermilion. */
 @Composable
 fun SegmentBar(fraction: Float, modifier: Modifier = Modifier, segments: Int = 25) {
+    // Fills from empty on first show, then follows the value.
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(fraction) { fill.animateTo(fraction, tween(700, easing = FastOutSlowInEasing)) }
     Row(
         modifier.fillMaxWidth().height(30.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         repeat(segments) { i ->
-            val on = (i + 1).toFloat() / segments <= fraction + 0.001f
+            val on = (i + 1).toFloat() / segments <= fill.value + 0.001f
             val hot = i >= (segments * 0.8f).toInt()
             Box(
                 Modifier
@@ -370,4 +381,12 @@ fun BrutalField(
             }
         },
     )
+}
+
+/** [target], counted up from 0 the first time and animated on every change after. */
+@Composable
+fun countUp(target: Int, durationMs: Int = 650): Int {
+    val v = remember { Animatable(0f) }
+    LaunchedEffect(target) { v.animateTo(target.toFloat(), tween(durationMs, easing = FastOutSlowInEasing)) }
+    return v.value.roundToInt()
 }

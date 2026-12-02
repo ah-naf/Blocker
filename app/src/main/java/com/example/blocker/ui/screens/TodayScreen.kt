@@ -1,5 +1,12 @@
 package com.example.blocker.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import com.example.blocker.ui.countUp
+
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -91,7 +98,7 @@ private fun NotificationsCard(model: AppModel) {
     Column(Modifier.fillMaxWidth().brutal(Receipt).padding(16.dp)) {
         SectionLabel("NOTIFICATIONS BLOCKED · TODAY")
         Spacer(Modifier.height(4.dp))
-        Text("${model.notifsToday}", style = SealType.Numeral)
+        Text("${countUp(model.notifsToday)}", style = SealType.Numeral)
         Text("${model.notifsTotal} all time", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
         Spacer(Modifier.height(10.dp))
         if (model.protection.notifBlock) {
@@ -108,9 +115,11 @@ private fun NotificationsCard(model: AppModel) {
             color = Cobalt,
             modifier = Modifier.clickable { showApps = !showApps }.padding(vertical = 6.dp),
         )
-        if (showApps) {
-            Spacer(Modifier.height(8.dp))
-            NotifsByApp(model)
+        AnimatedVisibility(showApps, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column {
+                Spacer(Modifier.height(8.dp))
+                NotifsByApp(model)
+            }
         }
     }
 }
@@ -175,7 +184,7 @@ fun UsageAccessCard() {
 
 @Composable
 private fun Hero(u: UsageReport) {
-    val total = u.totalToday
+    val total = countUp(u.totalToday)
     Column {
         SectionLabel("SCREEN TIME · TODAY")
         Spacer(Modifier.height(4.dp))
@@ -304,9 +313,11 @@ private fun FocusCard(model: AppModel) {
             color = Lime,
             modifier = Modifier.clickable { showApps = !showApps }.padding(vertical = 6.dp),
         )
-        if (showApps) {
-            Spacer(Modifier.height(8.dp))
-            FocusAppList(model)
+        AnimatedVisibility(showApps, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column {
+                Spacer(Modifier.height(8.dp))
+                FocusAppList(model)
+            }
         }
         Spacer(Modifier.height(18.dp))
         BrutalButton(
