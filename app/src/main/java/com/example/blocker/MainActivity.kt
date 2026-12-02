@@ -86,6 +86,7 @@ private val tabs = listOf("TODAY", "HISTORY", "BLOCK", "SETTINGS")
 
 @Composable
 private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> Unit) {
+    LaunchedEffect(Unit) { model.loadApps() }
     LaunchedEffect(Unit) {
         while (true) {
             model.tick()

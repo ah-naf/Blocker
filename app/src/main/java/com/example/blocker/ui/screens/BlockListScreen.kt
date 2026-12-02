@@ -60,7 +60,7 @@ fun BlockListScreen(model: AppModel) {
     var query by rememberSaveable { mutableStateOf("") }
     val usageByPkg = remember(model.usage) { model.usage.apps.associateBy { it.pkg } }
     // Blocked apps first, then A-Z; filtered by the search box.
-    val apps = remember(model.blocked, query) {
+    val apps = remember(model.installed, model.blocked, query) {
         model.installed
             .filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
             .sortedByDescending { it.pkg in model.blocked }

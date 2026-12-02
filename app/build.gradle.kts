@@ -39,6 +39,11 @@ android {
         }
         release {
             buildConfigField("long", "WAIT_MS", "600000L") // 10 min cooldown
+            // R8: strips unused Compose/Kotlin code and resources. Most of the APK is library code,
+            // and minified Compose also runs noticeably smoother than the unminified build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

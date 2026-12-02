@@ -67,17 +67,52 @@ fun Context.openAutostart() {
 
 /** Screen state for the whole app. Reads prefs and usage; every write goes through prefs, so the service sees it too. */
 class AppModel(private val c: Context) {
-    val installed: List<InstalledApp> = c.packageManager
-        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-        .map { it.activityInfo.packageName }
-        .distinct()
-        .filter { it != c.packageName }
-        .map { InstalledApp(it, c.label(it), c.appCategory(it)) }
-        .sortedBy { it.label.lowercase() }
+    /** Launcher apps, sorted by name. Empty until [loadApps] finishes: reading every label takes ~0.5 s. */
+    var installed by mutableStateOf(emptyList<InstalledApp>()); private set
+    var appsLoaded by mutableStateOf(false); private set
 
-    private val icons = HashMap<String, ImageBitmap?>()
-    fun icon(pkg: String): ImageBitmap? = icons.getOrPut(pkg) { c.appIcon(pkg) }
+    // Icons are drawn into bitmaps off the main thread; [iconsVersion] makes the UI read them again when they land.
+    private val icons = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<ImageBitmap>>()
+    private var iconsVersion by mutableIntStateOf(0)
+
+    /** Cached icon, or null while it loads (the row shows the letter glyph meanwhile). */
+    fun icon(pkg: String): ImageBitmap? {
+        iconsVersion // read so composition re-runs when a batch of icons arrives
+        icons[pkg]?.let { return it.orElse(null) }
+        iconLoader.execute {
+            if (!icons.containsKey(pkg)) {
+                icons[pkg] = java.util.Optional.ofNullable(c.appIcon(pkg))
+                mainHandler.post { iconsVersion++ }
+            }
+        }
+        return null
+    }
+    private val iconLoader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     fun label(pkg: String): String = installed.firstOrNull { it.pkg == pkg }?.label ?: c.label(pkg)
+
+    suspend fun loadApps() {
+        if (appsLoaded) return
+        val apps = withContext(Dispatchers.IO) {
+            c.packageManager
+                .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName }
+                .distinct()
+                .filter { it != c.packageName }
+                .map { InstalledApp(it, c.label(it), c.appCategory(it)) }
+                .sortedBy { it.label.lowercase() }
+        }
+        installed = apps
+        appsLoaded = true
+        // Warm the icon cache in list order, so scrolling the Block tab never waits on one.
+        iconLoader.execute {
+            apps.forEachIndexed { i, a ->
+                if (!icons.containsKey(a.pkg)) icons[a.pkg] = java.util.Optional.ofNullable(c.appIcon(a.pkg))
+                if (i % 12 == 11 || i == apps.size - 1) mainHandler.post { iconsVersion++ }
+            }
+        }
+    }
 
     var blocked by mutableStateOf(c.prefs().strings(KEY_APPS)); private set
     var domains by mutableStateOf(c.prefs().strings(KEY_DOMAINS)); private set
