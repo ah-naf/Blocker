@@ -55,10 +55,21 @@ fun HistoryScreen(model: AppModel) {
     val u = model.usage
     val values = when (range) { 0 -> u.hourly; 1 -> u.days.takeLast(7); else -> u.days }
     val labels = when (range) {
-        0 -> List(24) { if (it % 6 == 0) "%02d".format(it) else "" }
-        1 -> u.dayStarts.takeLast(7).map { SimpleDateFormat("EEEEE", Locale.ENGLISH).format(Date(it)) }
-        else -> List(UsageReport.DAYS) { when (it) { 0 -> "30D AGO"; 15 -> "15D"; UsageReport.DAYS - 1 -> "NOW"; else -> "" } }
+        0 -> List(24) { if (it % 6 == 0 || it == 23) "%02d".format(it) else "" }
+        1 -> u.dayStarts.takeLast(7).mapIndexed { i, d ->
+            if (i == 6) "TODAY" else SimpleDateFormat("EEE", Locale.ENGLISH).format(Date(d)).uppercase()
+        }
+        // A date every 7 days, counting back from today.
+        else -> u.dayStarts.mapIndexed { i, d ->
+            val back = UsageReport.DAYS - 1 - i
+            when {
+                back == 0 -> "TODAY"
+                back % 7 == 0 -> SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(d)).uppercase()
+                else -> ""
+            }
+        }
     }
+    val axisNote = when (range) { 0 -> "HOUR OF THE DAY · MINUTES USED"; else -> "DAY · MINUTES USED" }
     val highlight = if (range == 0) Calendar.getInstance().get(Calendar.HOUR_OF_DAY) else values.size - 1
     val budget = if (range == 0) null else model.budget
     val headline = if (range == 0) values.sum() else values.sum() / values.size.coerceAtLeast(1)
@@ -87,6 +98,8 @@ fun HistoryScreen(model: AppModel) {
                 Text(fmtMinutes(headline), style = SealType.Headline.copy(fontSize = 44.sp, lineHeight = 46.sp))
                 Spacer(Modifier.height(18.dp))
                 BarChart(values, labels, highlight, budget)
+                Spacer(Modifier.height(4.dp))
+                Text(axisNote, style = SealType.Label.copy(fontSize = 9.sp), color = Ink.copy(alpha = 0.6f))
                 if (budget != null) {
                     Spacer(Modifier.height(10.dp))
                     Text("- - -  your daily goal: ${fmtMinutes(budget)}. Red bars went over it.", style = SealType.Body.copy(fontSize = 11.sp))
