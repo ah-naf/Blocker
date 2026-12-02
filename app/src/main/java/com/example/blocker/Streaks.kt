@@ -83,23 +83,60 @@ fun Context.streaks(usage: UsageReport, hasUsage: Boolean, now: Long = System.cu
     val log = dayLog()
     val since = log.getInt(SINCE, dayKey(now))
     val days = dayKeysBack(STREAK_WINDOW, now)
-    val today = days.first()
-
-    val clean = days.map { d -> if (d < since) null else log.getInt("a$d", 0) == 0 }
+    val clean = cleanDays(days, since)
 
     var goal: Int? = null
     var goalBest: Int? = null
     if (hasUsage) {
-        // dayStarts is all zeros until the report has loaded.
-        val usageByDay = usage.dayStarts.zip(usage.days).filter { it.first > 0 }.associate { dayKey(it.first) to it.second }
-        val budget = budgetMin()
-        val underGoal = days.map { d ->
-            val minutes = usageByDay[d] ?: if (log.contains("m$d")) log.getInt("m$d", 0) else null
-            val g = if (d == today) budget else log.getInt("g$d", budget)
-            minutes?.let { it < g }
-        }
+        val underGoal = underGoal(usage, days)
         goal = currentRun(underGoal)
         goalBest = bestRun(underGoal)
     }
     return Streaks(currentRun(clean), bestRun(clean), goal, goalBest)
+}
+
+/** One entry per day in [days] (newest first): under that day's goal, or null when the minutes aren't known. */
+private fun Context.underGoal(usage: UsageReport, days: List<Int>): List<Boolean?> {
+    val log = dayLog()
+    // dayStarts is all zeros until the report has loaded.
+    val usageByDay = usage.dayStarts.zip(usage.days).filter { it.first > 0 }.associate { dayKey(it.first) to it.second }
+    val budget = budgetMin()
+    val today = days.first()
+    return days.map { d ->
+        val minutes = usageByDay[d] ?: if (log.contains("m$d")) log.getInt("m$d", 0) else null
+        val g = if (d == today) budget else log.getInt("g$d", budget)
+        minutes?.let { it < g }
+    }
+}
+
+fun Context.cleanStreak(now: Long = System.currentTimeMillis()): Int {
+    startDayLog()
+    return currentRun(cleanDays(dayKeysBack(STREAK_WINDOW, now), dayLog().getInt(SINCE, dayKey(now))))
+}
+
+/**
+ * Days in a row under goal, for the widget. The run before today needs a 30-day usage query, so it is
+ * worked out once a day and kept in the log; today comes from [usedToday]. Call off the main thread.
+ */
+fun Context.goalStreakLive(usedToday: Int, now: Long = System.currentTimeMillis()): Int {
+    val log = dayLog()
+    val today = dayKey(now)
+    if (log.getInt("gpDay", 0) != today) {
+        val past = currentRun(underGoal(usageReport(now), dayKeysBack(STREAK_WINDOW, now)).drop(1))
+        log.edit().putInt("gpDay", today).putInt("gpRun", past).apply()
+    }
+    return if (usedToday < budgetMin()) log.getInt("gpRun", 0) + 1 else 0
+}
+
+/** One entry per day in [days] (newest first): no tries that day, or null before the log started. */
+private fun Context.cleanDays(days: List<Int>, since: Int): List<Boolean?> {
+    val log = dayLog()
+    // Today: attemptsToday is the main count; the log can miss tries made before it started.
+    return days.mapIndexed { i, d ->
+        when {
+            i == 0 -> attemptsToday() == 0
+            d < since -> null
+            else -> log.getInt("a$d", 0) == 0
+        }
+    }
 }

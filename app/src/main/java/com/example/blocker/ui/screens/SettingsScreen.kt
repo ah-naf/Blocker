@@ -150,6 +150,19 @@ fun SettingsScreen(model: AppModel, onReplayTutorial: () -> Unit) {
         }
 
         item {
+            Card("WIDGET") {
+                Hint("Screen time, streaks, what was blocked today and a focus button, on your home screen.")
+                Spacer(Modifier.height(10.dp))
+                BrutalButton("ADD TO HOME SCREEN", {
+                    val mgr = ctx.getSystemService(android.appwidget.AppWidgetManager::class.java)
+                    if (!mgr.isRequestPinAppWidgetSupported ||
+                        !mgr.requestPinAppWidget(android.content.ComponentName(ctx, com.example.blocker.BlockerWidget::class.java), null, null)
+                    ) model.toast("Long-press your home screen → Widgets → Blocker")
+                }, fill = Lime, shadow = 4.dp)
+            }
+        }
+
+        item {
             Card("HELP") {
                 Hint("New here, or forgot how something works?")
                 Spacer(Modifier.height(10.dp))

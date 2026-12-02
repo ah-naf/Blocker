@@ -40,6 +40,7 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
+private val WIDGET_KEYS = setOf(KEY_ATTEMPTS, KEY_NOTIFS, KEY_FOCUS_ELAPSED, KEY_FOCUS_MS, KEY_BUDGET)
 private const val CHROME = "com.android.chrome"
 private const val CHROME_URL_BAR = "com.android.chrome:id/url_bar"
 private const val SETTINGS = "com.android.settings"
@@ -58,6 +59,15 @@ class BlockerService : AccessibilityService() {
         }
     }
 
+    // Widget: redraw when something it shows changes, and once more when focus mode ends.
+    private val widgetRefresh = Runnable { refreshWidget() }
+    private fun refreshWidget() {
+        worker.execute { updateWidgets(this) }
+        h.removeCallbacks(widgetRefresh)
+        val focus = focusLeft()
+        if (focus > 0) h.postDelayed(widgetRefresh, focus + 500)
+    }
+
     private var openPosted = false
     private val unlockTick = object : Runnable {
         override fun run() {
@@ -66,6 +76,7 @@ class BlockerService : AccessibilityService() {
     }
     // Held in a field: SharedPreferences keeps only a weak reference to listeners.
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in WIDGET_KEYS) refreshWidget()
         if (key == KEY_UNLOCK_ELAPSED || key == KEY_UNLOCK_BOOT) {
             h.removeCallbacks(unlockTick)
             h.post(unlockTick)
@@ -122,12 +133,13 @@ class BlockerService : AccessibilityService() {
 
     /** Screen-time warning at the two thresholds (once each per day), and the daily summary once a night after the chosen hour. */
     private fun checkAlerts() {
-        if (!hasUsageAccess()) return
+        if (!hasUsageAccess()) { updateWidgets(this); return }
         val p = prefs()
         val today = dayKey()
         val budget = budgetMin()
         val (used, top) = minutesToday()
         logMinutes(used, budget)
+        updateWidgets(this, used)
         if (alertOn(KEY_ALERT_NUDGE)) {
             val level = nudgeLevel(used, budget, warnFirst(), warnSecond())
             val sent = if (p.getInt(KEY_NUDGE_DAY, 0) == today) p.getInt(KEY_NUDGE_LEVEL, 0) else 0
@@ -149,6 +161,7 @@ class BlockerService : AccessibilityService() {
         hideOverlay()
         h.removeCallbacks(minuteLoop)
         h.removeCallbacks(unlockTick)
+        h.removeCallbacks(widgetRefresh)
         prefs().unregisterOnSharedPreferenceChangeListener(prefListener)
         try { unregisterReceiver(timeReceiver) } catch (_: IllegalArgumentException) {}
         return false

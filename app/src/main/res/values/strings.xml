@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Blocker</string>
     <string name="service_desc">Sends you Home when a blocked app, site or Settings page is opened.</string>
+    <string name="widget_desc">Screen time against your goal, streaks, what was blocked today, and a focus mode button.</string>
 </resources>
