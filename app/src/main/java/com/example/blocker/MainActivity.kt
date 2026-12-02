@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.blocker.ui.CelebrationOverlay
 import com.example.blocker.ui.Ink
 import com.example.blocker.ui.Lime
 import com.example.blocker.ui.Paper
@@ -75,8 +76,14 @@ class MainActivity : ComponentActivity() {
         if (i.hasExtra(EXTRA_TAB)) tab = i.getIntExtra(EXTRA_TAB, tab)
     }
 
+    override fun onPause() {
+        appInForeground = false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        appInForeground = true
         model.reload()
         resumes++
     }
@@ -95,9 +102,13 @@ private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> 
     }
     // Usage: on every resume, then once a minute while visible.
     LaunchedEffect(resumes) {
+        model.settleFocusNow()
+        model.checkWins() // focus, cancels, clean streak: no usage data needed, so the stamp shows at once
+        model.loadUsage()
+        if (model.wins.isEmpty()) model.checkWins() // the goal streak needs usage; only if nothing is showing
         while (true) {
-            model.loadUsage()
             delay(60_000)
+            model.loadUsage()
         }
     }
 
@@ -107,6 +118,7 @@ private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> 
         return
     }
 
+    Box {
     Scaffold(
         containerColor = Paper,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -126,6 +138,10 @@ private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> 
                 }
             }
         }
+    }
+    if (model.wins.isNotEmpty()) {
+        CelebrationOverlay(model.wins, (model.focusLength / 60_000).toInt(), model::markWinsSeen)
+    }
     }
 }
 

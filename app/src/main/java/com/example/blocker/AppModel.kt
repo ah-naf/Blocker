@@ -65,6 +65,11 @@ fun Context.openAutostart() {
     }
 }
 
+private const val SEEN_FOCUS = "seenFocusDone"
+private const val SEEN_CANCELS = "seenUnlockCancels"
+private const val SEEN_CLEAN = "seenClean"
+private const val SEEN_GOAL = "seenGoal"
+
 /** Screen state for the whole app. Reads prefs and usage; every write goes through prefs, so the service sees it too. */
 class AppModel(private val c: Context) {
     /** Launcher apps, sorted by name. Empty until [loadApps] finishes: reading every label takes ~0.5 s. */
@@ -128,6 +133,8 @@ class AppModel(private val c: Context) {
     var protection by mutableStateOf(Protection()); private set
     var usage by mutableStateOf(UsageReport.EMPTY); private set
     var streaks by mutableStateOf(Streaks.EMPTY); private set
+    /** Wins to celebrate now (focus finished, cancels, streaks that grew). Filled by [checkWins]. */
+    var wins by mutableStateOf(emptyList<Win>()); private set
     var onboarded by mutableStateOf(c.onboarded()); private set
     var waitMs by mutableLongStateOf(c.waitMs()); private set
     var openMs by mutableLongStateOf(c.openMs()); private set
@@ -206,6 +213,46 @@ class AppModel(private val c: Context) {
         notifsTotal = c.notifsTotal()
         notifsByApp = c.notifsByApp()
         streaks = c.streaks(usage, protection.usage)
+    }
+
+    /**
+     * Compares counters and completed streaks with what was last celebrated. Called once per resume, after usage
+     * has loaded (the goal streak needs it). First run: remembers the current values without celebrating.
+     */
+    fun checkWins() {
+        val p = c.prefs()
+        val s = streaks
+        val goalDone = s.goalDone.takeIf { protection.usage && usage.dayStarts.first() > 0 }
+        val e = p.edit()
+        // A streak that broke resets its "seen", so the next run celebrates from day 1.
+        if (s.cleanDone < p.getInt(SEEN_CLEAN, 0)) e.putInt(SEEN_CLEAN, s.cleanDone)
+        if (goalDone != null && goalDone < p.getInt(SEEN_GOAL, 0)) e.putInt(SEEN_GOAL, goalDone)
+        if (!p.contains(SEEN_FOCUS)) {
+            e.putInt(SEEN_FOCUS, p.getInt(KEY_FOCUS_DONE, 0)).putInt(SEEN_CANCELS, p.getInt(KEY_UNLOCK_CANCELS, 0))
+                .putInt(SEEN_CLEAN, s.cleanDone)
+        }
+        if (goalDone != null && !p.contains(SEEN_GOAL)) e.putInt(SEEN_GOAL, goalDone)
+        e.commit()
+        wins = pendingWins(
+            p.getInt(KEY_FOCUS_DONE, 0), p.getInt(SEEN_FOCUS, 0),
+            p.getInt(KEY_UNLOCK_CANCELS, 0), p.getInt(SEEN_CANCELS, 0),
+            s.cleanDone, p.getInt(SEEN_CLEAN, 0),
+            goalDone, p.getInt(SEEN_GOAL, Int.MAX_VALUE),
+        )
+    }
+
+    /** A focus session may have run out while the service was asleep: count it before looking for wins. */
+    fun settleFocusNow() { c.settleFocus() }
+
+    fun markWinsSeen() {
+        val p = c.prefs()
+        val e = p.edit()
+            .putInt(SEEN_FOCUS, p.getInt(KEY_FOCUS_DONE, 0))
+            .putInt(SEEN_CANCELS, p.getInt(KEY_UNLOCK_CANCELS, 0))
+            .putInt(SEEN_CLEAN, streaks.cleanDone)
+        wins.firstOrNull { it.kind == WinKind.GOAL }?.let { e.putInt(SEEN_GOAL, it.count) }
+        e.apply()
+        wins = emptyList()
     }
 
     suspend fun loadUsage() {
