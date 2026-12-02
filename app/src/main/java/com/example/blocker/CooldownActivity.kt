@@ -122,7 +122,8 @@ private fun CooldownScreen(onClose: () -> Unit) {
             if (u.phase != Phase.LOCKED) {
                 BrutalButton(
                     if (u.phase == Phase.OPEN) "LOCK NOW" else "CANCEL UNLOCK",
-                    { ctx.clearUnlock() },
+                    // Nothing left to show once locked, so go back to where the person came from.
+                    { ctx.clearUnlock(); onClose() },
                     fill = Receipt,
                     shadow = 4.dp,
                 )

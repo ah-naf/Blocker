@@ -193,7 +193,7 @@ object Notify {
             v.setOnClickPendingIntent(R.id.action_secondary, secondary)
         }
         val n = Notification.Builder(c, channel)
-            .setSmallIcon(R.drawable.ic_stat_lock)
+            .setSmallIcon(R.drawable.ic_stat_blocker)
             .setColor(spec.badgeFill.toArgb())
             .setContentTitle(spec.title) // fallback + accessibility
             .setContentText(spec.body)

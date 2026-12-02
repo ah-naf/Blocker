@@ -99,6 +99,11 @@ class AppModel(private val c: Context) {
     var warnFirst by mutableIntStateOf(c.warnFirst()); private set
     var warnSecond by mutableIntStateOf(c.warnSecond()); private set
     var receiptHour by mutableIntStateOf(c.receiptHour()); private set
+    var unlockLimit by mutableIntStateOf(c.unlockLimit()); private set
+    var unlocksToday by mutableIntStateOf(c.unlocksToday()); private set
+
+    /** Unlock requests left today, or null when there is no limit. */
+    val unlocksLeft: Int? get() = unlocksLeft(unlockLimit, unlocksToday)
 
     val open get() = unlock.phase == Phase.OPEN
 
@@ -122,6 +127,7 @@ class AppModel(private val c: Context) {
         focusMs = c.focusLeft()
         attempts = c.attemptsToday()
         notifsToday = c.notifsToday()
+        unlocksToday = c.unlocksToday()
     }
 
     /** On resume: prefs and setup status (the person may have just changed a setting). */
@@ -157,6 +163,8 @@ class AppModel(private val c: Context) {
         warnFirst = c.warnFirst()
         warnSecond = c.warnSecond()
         receiptHour = c.receiptHour()
+        unlockLimit = c.unlockLimit()
+        unlocksToday = c.unlocksToday()
         notifsToday = c.notifsToday()
         notifsTotal = c.notifsTotal()
         notifsByApp = c.notifsByApp()
@@ -213,9 +221,18 @@ class AppModel(private val c: Context) {
 
     fun setAlert(a: Alert, on: Boolean) = c.prefs().edit().putBoolean(a.key, on).apply()
 
-    fun requestUnlock() {
-        if (unlock.phase == Phase.LOCKED) c.requestUnlock()
+    /** False when locked and today's unlocks are used up (says so). */
+    fun requestUnlock(): Boolean {
+        val ok = unlock.phase != Phase.LOCKED || c.requestUnlock()
+        if (!ok) toast("No unlocks left today")
         tick()
+        return ok
+    }
+
+    /** Fewer unlocks per day applies now; more (or no limit) needs the unlock window. */
+    fun chooseUnlockLimit(limit: Int) {
+        if (weakens(KEY_UNLOCK_LIMIT, unlockLimit.toLong(), limit.toLong()) && !requireOpen()) return
+        c.prefs().edit().putInt(KEY_UNLOCK_LIMIT, limit).apply()
     }
 
     fun startFocus() {

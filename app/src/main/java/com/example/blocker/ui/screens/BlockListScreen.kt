@@ -168,14 +168,27 @@ private fun UnlockCard(model: AppModel) {
             },
             style = SealType.Body.copy(fontSize = 12.sp),
         )
+        val left = model.unlocksLeft
+        if (left != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "$left of ${model.unlockLimit} ${if (model.unlockLimit == 1) "unlock" else "unlocks"} left today.",
+                style = SealType.Label.copy(fontSize = 11.sp),
+                color = if (left == 0) Vermilion else Ink.copy(alpha = 0.7f),
+            )
+        }
         Spacer(Modifier.height(14.dp))
+        val usedUp = u.phase == Phase.LOCKED && left == 0
         BrutalButton(
-            text = if (u.phase == Phase.LOCKED) "REQUEST UNLOCK  →" else "SEE COUNTDOWN",
-            onClick = {
-                model.requestUnlock()
-                ctx.startActivity(Intent(ctx, CooldownActivity::class.java))
+            text = when {
+                usedUp -> "NO UNLOCKS LEFT TODAY"
+                u.phase == Phase.LOCKED -> "REQUEST UNLOCK  →"
+                else -> "SEE COUNTDOWN"
             },
-            fill = if (u.phase == Phase.LOCKED) Vermilion else Receipt,
+            onClick = {
+                if (model.requestUnlock()) ctx.startActivity(Intent(ctx, CooldownActivity::class.java))
+            },
+            fill = if (usedUp) Receipt else if (u.phase == Phase.LOCKED) Vermilion else Receipt,
         )
     }
 }

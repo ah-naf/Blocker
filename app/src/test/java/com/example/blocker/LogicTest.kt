@@ -103,5 +103,15 @@ class LogicTest {
         assertFalse(weakens(KEY_OPEN_MS, 300_000, 120_000))
         assertTrue(weakens(KEY_FOCUS_MS, 25 * 60_000L, 15 * 60_000L))
         assertFalse(weakens(KEY_BUDGET, 100, 50))
+        assertTrue(weakens(KEY_UNLOCK_LIMIT, 2, 3))
+        assertTrue(weakens(KEY_UNLOCK_LIMIT, 2, 0))
+        assertFalse(weakens(KEY_UNLOCK_LIMIT, 3, 1))
+        assertFalse(weakens(KEY_UNLOCK_LIMIT, 0, 2))
+    }
+
+    @Test fun unlocksLeftToday() {
+        assertEquals(null, unlocksLeft(0, 7))
+        assertEquals(2, unlocksLeft(3, 1))
+        assertEquals(0, unlocksLeft(2, 5))
     }
 }

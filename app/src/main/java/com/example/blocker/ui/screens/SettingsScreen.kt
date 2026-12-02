@@ -31,6 +31,8 @@ import com.example.blocker.NotifSpec
 import com.example.blocker.Notify
 import com.example.blocker.OPEN_CHOICES
 import com.example.blocker.RECEIPT_HOUR_CHOICES
+import com.example.blocker.UNLOCK_LIMIT_CHOICES
+import com.example.blocker.unlockLimitLabel
 import com.example.blocker.WAIT_CHOICES
 import com.example.blocker.WARN_FIRST_CHOICES
 import com.example.blocker.WARN_SECOND_CHOICES
@@ -130,8 +132,11 @@ fun SettingsScreen(model: AppModel, onReplayTutorial: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Label("TIME TO MAKE CHANGES")
                 Chips(OPEN_CHOICES, model.openMs, ::durationLabel) { model.setTiming(KEY_OPEN_MS, it) }
+                Spacer(Modifier.height(12.dp))
+                Label("UNLOCKS PER DAY")
+                Chips(UNLOCK_LIMIT_CHOICES, model.unlockLimit, ::unlockLimitLabel) { model.chooseUnlockLimit(it) }
                 Spacer(Modifier.height(10.dp))
-                Hint("A longer wait or a shorter window applies now. The other way needs an unlock.")
+                Hint("A longer wait, a shorter window or fewer unlocks applies now. The other way needs an unlock.")
             }
         }
 

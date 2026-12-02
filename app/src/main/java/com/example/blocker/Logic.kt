@@ -91,13 +91,36 @@ fun Context.unlock(): Unlock {
     )
 }
 
-fun Context.requestUnlock() {
+/** Starts the cooldown and counts it against today's limit. False (and nothing starts) when no unlocks are left today. */
+fun Context.requestUnlock(): Boolean {
+    if (unlocksLeft(unlockLimit(), unlocksToday()) == 0) return false
     prefs().edit()
         .putLong(KEY_UNLOCK_ELAPSED, maxOf(1L, SystemClock.elapsedRealtime()))
         .putInt(KEY_UNLOCK_BOOT, bootCount())
+        .putInt(KEY_UNLOCK_REQ_DAY, dayKey())
+        .putInt(KEY_UNLOCK_REQS, unlocksToday() + 1)
         .apply()
     requestTileUpdate(this)
+    return true
 }
+
+// ---- Daily unlock limit ----
+
+const val KEY_UNLOCK_LIMIT = "unlockLimit"
+const val KEY_UNLOCK_REQ_DAY = "unlockReqDay"
+const val KEY_UNLOCK_REQS = "unlockReqs"
+
+/** 0 means no limit. */
+val UNLOCK_LIMIT_CHOICES = listOf(1, 2, 3, 5, 0)
+
+fun unlockLimitLabel(limit: Int): String = if (limit == 0) "∞" else "$limit"
+
+/** Unlock requests left today, or null when there is no limit. */
+fun unlocksLeft(limit: Int, used: Int): Int? = if (limit <= 0) null else (limit - used).coerceAtLeast(0)
+
+fun Context.unlockLimit(): Int = prefs().getInt(KEY_UNLOCK_LIMIT, 0)
+fun Context.unlocksToday(): Int =
+    if (prefs().getInt(KEY_UNLOCK_REQ_DAY, 0) == dayKey()) prefs().getInt(KEY_UNLOCK_REQS, 0) else 0
 
 fun Context.clearUnlock() {
     prefs().edit()
@@ -313,5 +336,6 @@ fun Context.onboarded(): Boolean = prefs().getBoolean(KEY_ONBOARDED, false)
 fun weakens(key: String, old: Long, new: Long): Boolean = when (key) {
     KEY_WAIT_MS, KEY_FOCUS_MS -> new < old   // shorter wait / shorter focus
     KEY_OPEN_MS -> new > old                 // longer open window
+    KEY_UNLOCK_LIMIT -> old != 0L && (new == 0L || new > old) // more unlocks per day, or no limit
     else -> false
 }
