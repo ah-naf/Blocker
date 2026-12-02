@@ -31,6 +31,10 @@ android {
     }
 
     buildTypes {
+        // Separate package so local installDebug never replaces the App Tester (release) install.
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

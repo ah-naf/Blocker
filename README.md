@@ -9,6 +9,9 @@ Needs the Android SDK (`local.properties` → `sdk.dir`) and JDK 17+.
     ./gradlew assembleDebug test
     ./gradlew installDebug        # phone connected, USB debugging on
 
+Debug builds are a separate app, `com.example.blocker.dev` ("Blocker Dev"), so they install next to the release app from Firebase App Tester and never replace it.
+Release updates through App Tester install in place (same release key, `versionCode` = CI run number), keeping device admin, accessibility and your lists. If App Tester asks to uninstall first, the installed copy has a different signature.
+
 Note: `adb shell am force-stop com.example.blocker` switches the accessibility service off. Turn it back on in Settings (or over adb) afterwards.
 
 ## Setup (in this order)
