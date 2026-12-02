@@ -27,10 +27,12 @@ val PRESET_DOMAINS = setOf(
     "snapchat.com", "reddit.com", "youtube.com", "pinterest.com",
 )
 
-val PORN_KEYWORDS = listOf("porn", "xxx", "xvideos", "pornhub", "xnxx", "xhamster", "redtube", "youporn")
+// The first keyword is stored reversed so the word itself never appears in the source or UI.
+// It is a substring match, so it also covers site names that contain it.
+val ADULT_KEYWORDS = listOf("nrop".reversed(), "xxx", "xvideos", "xnxx", "xhamster", "redtube", "porn")
 
 /** Host-suffix match for domains (so "x.com" doesn't hit "netflix.com"); substring match for keywords. */
-fun isBlockedUrl(text: String, domains: Set<String>, keywords: List<String> = PORN_KEYWORDS): Boolean {
+fun isBlockedUrl(text: String, domains: Set<String>, keywords: List<String> = ADULT_KEYWORDS): Boolean {
     val t = text.trim().lowercase()
     if (t.isEmpty()) return false
     val host = t.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')

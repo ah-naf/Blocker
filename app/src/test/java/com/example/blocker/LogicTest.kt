@@ -23,7 +23,7 @@ class LogicTest {
     }
 
     @Test fun keywordMatch() {
-        assertTrue(isBlockedUrl("google.com/search?q=Pornhub", emptySet()))
+        assertTrue(isBlockedUrl("google.com/search?q=XVideos", emptySet()))
         assertTrue(isBlockedUrl("xvideos.com", emptySet()))
         assertFalse(isBlockedUrl("wikipedia.org/wiki/Kotlin", emptySet()))
     }

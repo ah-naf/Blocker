@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             background = box(CARD, LINE, 1f, 8f)
             setPadding(dp(16), dp(4), dp(16), 0)
         }
-        for ((i, name) in listOf("Accessibility service", "Device admin", "WRITE_SECURE_SETTINGS", "Private DNS").withIndex()) {
+        for ((i, name) in listOf("Accessibility service", "Device admin", "Adult DNS filter (optional)").withIndex()) {
             val led = View(context)
             val detail = tv("", 11f, mono4, MUTED)
             val pill = tv("", 12f, mono7, INK).apply { setPadding(dp(8), dp(3), dp(8), dp(3)) }
@@ -195,6 +195,11 @@ class MainActivity : Activity() {
                 background = ta.getDrawable(0)
                 ta.recycle()
                 setOnClickListener { rowTap(i) }
+                // Accessibility row: long-press opens App info, where "Allow restricted settings" lives.
+                if (i == 0) setOnLongClickListener {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+                    true
+                }
                 addView(led, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(12) })
                 addView(col, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(pill)
@@ -203,14 +208,6 @@ class MainActivity : Activity() {
             card.add(View(context).apply { setBackgroundColor(DIV) }, h = dp(1))
             rows += StatusRow(led, detail, pill)
         }
-        card.add(LinearLayout(context).apply {
-            setPadding(0, dp(12), 0, dp(12))
-            addView(btn("Activate admin", INK, 0, INK, 1.5f) { addAdmin() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-            addView(btn("Enforce DNS filter", INK, 0, INK, 1.5f) {
-                toast(if (applyDns(context)) "DNS filter enforced" else "Grant WRITE_SECURE_SETTINGS via adb first")
-                refresh()
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
-        })
         add(card, top = 12)
     }
 
@@ -312,12 +309,20 @@ class MainActivity : Activity() {
             .isAdminActive(ComponentName(this, AdminReceiver::class.java))
         val perm = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
         val dns = dnsSet(this)
-        setRow(0, a11y, if (a11y) "" else "Tap to turn on")
-        setRow(1, admin, if (admin) "" else "Tap to activate")
-        setRow(2, perm, if (perm) "" else "Needs a one-time adb grant.\nTap to copy the command and open Developer options")
-        setRow(3, dns, if (dns) DNS_HOST else "$DNS_HOST\nTap to enforce")
-        // Nothing to fix: hide the card. It comes back as soon as any item turns off.
-        protection.visibility = if (a11y && admin && perm && dns) View.GONE else View.VISIBLE
+        setRow(0, a11y, when {
+            a11y -> ""
+            // Android 13+ greys out the toggle for apps not installed from a store.
+            Build.VERSION.SDK_INT >= 33 -> "Tap to turn on.\nGreyed out? Long-press here, then ⋮ → Allow restricted settings"
+            else -> "Tap to turn on"
+        })
+        setRow(1, admin, if (admin) "" else "Tap to activate. Stops uninstalling Blocker")
+        setRow(2, dns, when {
+            dns -> DNS_HOST
+            perm -> "Tap to enforce"
+            else -> "Not needed for app blocking.\nNeeds a computer once: tap to copy the adb command"
+        })
+        // Required items on, and the optional DNS filter on or never set up: hide the card.
+        protection.visibility = if (a11y && admin && (dns || !perm)) View.GONE else View.VISIBLE
 
         val u = unlock()
         val open = u.phase == Phase.OPEN
@@ -382,14 +387,12 @@ class MainActivity : Activity() {
         when (i) {
             0 -> openAccessibility()
             1 -> if (isAdmin) open(Settings.ACTION_SECURITY_SETTINGS) else addAdmin()
-            2 -> {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", GRANT_CMD))
-                toast("Command copied. Run it from your computer.")
-                open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-            }
-            else -> {
-                toast(if (applyDns(this)) "DNS filter enforced" else "Grant WRITE_SECURE_SETTINGS via adb first")
+            else -> if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+                toast(if (applyDns(this)) "DNS filter enforced" else "Couldn't set Private DNS")
                 refresh()
+            } else {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", GRANT_CMD))
+                toast("Command copied. Run it from a computer with USB debugging on.")
             }
         }
     }
@@ -602,76 +605,47 @@ class LockDrawable(color: Int, private val size: Int) : Drawable() {
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-const val EXTRA_REASON = "reason"
-
-/** Full-screen notice the service shows right after sending you Home. */
-class BlockedActivity : Activity() {
-    private lateinit var reason: TextView
-
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
-        fun font(file: String, w: Int) =
-            Typeface.Builder(assets, "fonts/$file").setFontVariationSettings("'wght' $w").build() ?: Typeface.DEFAULT
-        window.statusBarColor = INK
-        window.navigationBarColor = INK
-
-        val title = TextView(this).apply {
-            text = "Blocked"
-            typeface = font("SpaceGrotesk.ttf", 700)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
-            setTextColor(PAPER)
-            letterSpacing = -0.02f
-            includeFontPadding = false
-        }
-        reason = TextView(this).apply {
-            typeface = font("Inter.ttf", 400)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(SUB)
-            setLineSpacing(0f, 1.3f)
-        }
-        val home = Button(this).apply {
-            text = "Back to home"
-            isAllCaps = false
-            typeface = font("Inter.ttf", 600)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(INK)
-            stateListAnimator = null
-            background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(6).toFloat() }
-            minHeight = dp(52)
-            setOnClickListener { goHome() }
-        }
-        setContentView(LinearLayout(this).apply {
+/** Full-screen "Blocked" notice. Drawn by the service as an accessibility overlay. [reason] is the view's tag. */
+fun blockedView(c: Context, onHome: () -> Unit): View {
+    fun dp(v: Int) = (v * c.resources.displayMetrics.density + 0.5f).toInt()
+    fun font(file: String, w: Int) =
+        Typeface.Builder(c.assets, "fonts/$file").setFontVariationSettings("'wght' $w").build() ?: Typeface.DEFAULT
+    val title = TextView(c).apply {
+        text = "Blocked"
+        typeface = font("SpaceGrotesk.ttf", 700)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
+        setTextColor(PAPER)
+        letterSpacing = -0.02f
+        includeFontPadding = false
+    }
+    val reason = TextView(c).apply {
+        typeface = font("Inter.ttf", 400)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(SUB)
+        setLineSpacing(0f, 1.3f)
+    }
+    val home = Button(c).apply {
+        text = "Back to home"
+        isAllCaps = false
+        typeface = font("Inter.ttf", 600)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTextColor(INK)
+        stateListAnimator = null
+        background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(6).toFloat() }
+        minHeight = dp(52)
+        setOnClickListener { onHome() }
+    }
+    return LinearLayout(c).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(INK)
+        setPadding(dp(28), dp(56), dp(28), dp(48))
+        addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(INK)
-            setPadding(dp(28), dp(28), dp(28), dp(28))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(title)
-                addView(reason, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(home, LinearLayout.LayoutParams(-1, -2))
-        })
-        window.insetsController?.setSystemBarsAppearance(0,
-            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
-        show(intent)
-    }
-
-    override fun onNewIntent(i: Intent) {
-        super.onNewIntent(i)
-        show(i)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() = goHome()
-
-    private fun goHome() {
-        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        finish()
-    }
-
-    private fun show(i: Intent) {
-        reason.text = i.getStringExtra(EXTRA_REASON) ?: "This is on your block list."
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title)
+            addView(reason, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(home, LinearLayout.LayoutParams(-1, -2))
+        tag = reason
     }
 }

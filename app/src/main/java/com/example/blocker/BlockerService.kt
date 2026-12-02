@@ -11,11 +11,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 
 class AdminReceiver : DeviceAdminReceiver()
 
@@ -125,6 +129,7 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        hideOverlay()
         h.removeCallbacks(dnsLoop)
         h.removeCallbacks(unlockTick)
         prefs().unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -162,12 +167,30 @@ class BlockerService : AccessibilityService() {
 
     private var lastBlock = 0L
 
-    // The Blocked screen covers the app; its Back / "Back to home" go Home.
+    private var overlay: View? = null
+
+    // Go Home first, then cover the screen with the Blocked notice. Starting an activity from the
+    // background is silently dropped on HyperOS/MIUI; a global action plus an accessibility overlay needs no permission.
     private fun block(reason: String) {
         val now = System.currentTimeMillis()
         if (now - lastBlock < 1000) return
         lastBlock = now
-        startActivity(Intent(this, BlockedActivity::class.java).putExtra(EXTRA_REASON, reason).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        val v = overlay ?: blockedView(this) { hideOverlay() }.also {
+            getSystemService(WindowManager::class.java).addView(it, WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE,
+            ))
+            overlay = it
+        }
+        (v.tag as TextView).text = reason
+    }
+
+    private fun hideOverlay() {
+        overlay?.let { getSystemService(WindowManager::class.java).removeView(it) }
+        overlay = null
     }
 
     private fun label(pkg: String) = try {
