@@ -122,7 +122,11 @@ fun Context.unlockLimit(): Int = prefs().getInt(KEY_UNLOCK_LIMIT, 0)
 fun Context.unlocksToday(): Int =
     if (prefs().getInt(KEY_UNLOCK_REQ_DAY, 0) == dayKey()) prefs().getInt(KEY_UNLOCK_REQS, 0) else 0
 
-fun Context.clearUnlock() {
+/** [byUser]: the person cancelled it. A cancel during the wait (not an instant one) counts as a win. */
+fun Context.clearUnlock(byUser: Boolean = false) {
+    if (byUser && unlock().phase == Phase.WAITING &&
+        cancelCounts(SystemClock.elapsedRealtime() - prefs().getLong(KEY_UNLOCK_ELAPSED, 0), waitMs())
+    ) prefs().edit().putInt(KEY_UNLOCK_CANCELS, prefs().getInt(KEY_UNLOCK_CANCELS, 0) + 1).apply()
     prefs().edit()
         .remove(KEY_UNLOCK_ELAPSED)
         .remove(KEY_UNLOCK_BOOT)

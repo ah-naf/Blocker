@@ -54,13 +54,17 @@ class BlockerService : AccessibilityService() {
     private val minuteLoop = object : Runnable {
         override fun run() {
             applyDns(this@BlockerService)
-            worker.execute { checkAlerts() }
+            worker.execute {
+                settleFocus()
+                checkStreakCheer()
+                checkAlerts()
+            }
             h.postDelayed(this, 60_000)
         }
     }
 
     // Widget: redraw when something it shows changes, and once more when focus mode ends.
-    private val widgetRefresh = Runnable { refreshWidget() }
+    private val widgetRefresh = Runnable { worker.execute { settleFocus() }; refreshWidget() }
     private fun refreshWidget() {
         worker.execute { updateWidgets(this) }
         h.removeCallbacks(widgetRefresh)
@@ -129,6 +133,19 @@ class BlockerService : AccessibilityService() {
                 false
             }
         }
+    }
+
+    /** Once a day from 07:00: a Wins notification when a completed streak hits a milestone (3, 7, 14, 21, 30, every 30). */
+    private fun checkStreakCheer() {
+        val p = prefs()
+        val today = dayKey()
+        if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 7 || p.getInt(KEY_CHEER_DAY, 0) == today) return
+        p.edit().putInt(KEY_CHEER_DAY, today).apply()
+        if (!alertOn(KEY_ALERT_WINS)) return
+        val clean = streaks(UsageReport.EMPTY, false).cleanDone.takeIf(::isMilestone)
+        // goalStreakLive keeps yesterday-and-before in "gpRun"; with usedToday = 0 it returns that + 1.
+        val goal = if (hasUsageAccess()) (goalStreakLive(0) - 1).takeIf(::isMilestone) else null
+        if (clean != null || goal != null) Notify.streak(this, clean, goal)
     }
 
     /** Screen-time warning at the two thresholds (once each per day), and the daily summary once a night after the chosen hour. */

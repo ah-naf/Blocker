@@ -24,6 +24,7 @@ enum class Alert(val key: String, val title: String) {
     NUDGE(KEY_ALERT_NUDGE, "Screen-time warning"),
     SEALED(KEY_ALERT_SEALED, "Blocked-app alert"),
     RECEIPT(KEY_ALERT_RECEIPT, "Daily summary"),
+    WINS(KEY_ALERT_WINS, "Wins"),
 }
 
 /** One notification's copy and colours. Drives both the in-app preview and the real RemoteViews notification. */
@@ -63,6 +64,27 @@ fun sealedSpec(app: String, tries: Int, focusMs: Long, focusLength: Long): Notif
         if (focusMs > 0) "Focus mode ends in ${focusMs / 60_000 + 1} min." else "To use it, request an unlock in Blocker.",
     meter = if (focusMs > 0) 1f - focusMs.toFloat() / focusLength else (tries / 10f).coerceAtMost(1f),
     meterLabel = if (focusMs > 0) "FOCUS MODE · ${focusMs / 60_000 + 1} MIN LEFT" else "$tries TRIES TODAY",
+    primary = "SEE HISTORY", secondary = "OK",
+)
+
+fun focusDoneSpec(minutes: Int): NotifSpec = NotifSpec(
+    badge = "HELD", badgeFill = Lime, badgeText = Ink,
+    title = "Focus done: $minutes min held",
+    body = "Nothing got through. Nice.",
+    meter = 1f, meterLabel = "FOCUS MODE · COMPLETE",
+    primary = "SEE TODAY", secondary = "OK",
+)
+
+/** [clean] / [goal]: completed-day streaks that just hit a milestone (null = not this one). */
+fun streakSpec(clean: Int?, goal: Int?): NotifSpec = NotifSpec(
+    badge = "${clean ?: goal ?: 0}", badgeFill = Lime, badgeText = Ink,
+    title = when {
+        clean != null && goal != null -> "$clean days clean · $goal under goal"
+        clean != null -> "$clean full days clean"
+        else -> "$goal full days under your goal"
+    },
+    body = "Keep the streak going today.",
+    meter = 1f, meterLabel = "STREAK · ${clean ?: goal} DAYS",
     primary = "SEE HISTORY", secondary = "OK",
 )
 
@@ -113,12 +135,15 @@ object Notify {
     const val ID_NUDGE = 1001
     const val ID_SEALED = 1002
     const val ID_RECEIPT = 1003
+    const val ID_FOCUS_DONE = 1004
+    const val ID_STREAK = 1005
 
     private const val CH_NUDGE = "nudges"
     private const val CH_SEALED = "seal_alerts"
     private const val CH_RECEIPT = "receipts"
     private const val CH_COOLDOWN = "cooldown"
     private const val CH_OPEN = "window"
+    private const val CH_WINS = "wins"
 
     fun ensureChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -128,6 +153,7 @@ object Notify {
             NotificationChannel(CH_RECEIPT, "Daily summary", NotificationManager.IMPORTANCE_LOW).apply { description = "Your screen time, once a night" },
             NotificationChannel(CH_COOLDOWN, "Unlock countdown", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(CH_OPEN, "Unlock window", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CH_WINS, "Wins", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When you finish focus mode or keep a streak" },
         ).forEach(nm::createNotificationChannel)
     }
 
@@ -146,6 +172,14 @@ object Notify {
         post(c, ID_RECEIPT, CH_RECEIPT, receiptSpec(total, yesterday, top, budget), R.drawable.bg_badge_cobalt,
             openApp(c, TAB_HISTORY, 31), action(c, NotifActionReceiver.DISMISS, ID_RECEIPT), openApp(c, TAB_TODAY, 30))
 
+    fun focusDone(c: Context, minutes: Int) =
+        post(c, ID_FOCUS_DONE, CH_WINS, focusDoneSpec(minutes), R.drawable.bg_badge_lime,
+            openApp(c, TAB_TODAY, 71), action(c, NotifActionReceiver.DISMISS, ID_FOCUS_DONE), openApp(c, TAB_TODAY, 70))
+
+    fun streak(c: Context, clean: Int?, goal: Int?) =
+        post(c, ID_STREAK, CH_WINS, streakSpec(clean, goal), R.drawable.bg_badge_lime,
+            openApp(c, TAB_HISTORY, 73), action(c, NotifActionReceiver.DISMISS, ID_STREAK), openApp(c, TAB_HISTORY, 72))
+
     fun cooldown(c: Context, msLeft: Long) = post(
         c, ID_COOLDOWN, CH_COOLDOWN, cooldownSpec(msLeft, c.waitMs(), c.openMs()), R.drawable.bg_badge_receipt,
         openCooldown(c), action(c, NotifActionReceiver.RELOCK, ID_COOLDOWN), openCooldown(c), ongoing = true,
@@ -162,6 +196,7 @@ object Notify {
             Alert.NUDGE -> Triple(ID_NUDGE, CH_NUDGE, R.drawable.bg_badge_lime)
             Alert.SEALED -> Triple(ID_SEALED, CH_SEALED, R.drawable.bg_badge_vermilion)
             Alert.RECEIPT -> Triple(ID_RECEIPT, CH_RECEIPT, R.drawable.bg_badge_cobalt)
+            Alert.WINS -> Triple(ID_FOCUS_DONE, CH_WINS, R.drawable.bg_badge_lime)
         }
         post(c, id, ch, spec, bg, openApp(c, TAB_TODAY, 40 + alert.ordinal), action(c, NotifActionReceiver.DISMISS, id), openApp(c, TAB_TODAY, 50 + alert.ordinal))
     }
@@ -234,7 +269,7 @@ class NotifActionReceiver : BroadcastReceiver() {
         when (i.action) {
             SEAL -> i.getStringExtra("pkg")?.let { c.prefs().put(KEY_APPS, c.prefs().strings(KEY_APPS) + it) }
             RELOCK -> {
-                c.clearUnlock()
+                c.clearUnlock(byUser = true)
                 Notify.cancel(c, Notify.ID_COOLDOWN)
                 Notify.cancel(c, Notify.ID_OPEN)
             }

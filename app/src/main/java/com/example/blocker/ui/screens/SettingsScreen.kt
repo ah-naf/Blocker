@@ -31,6 +31,7 @@ import com.example.blocker.NotifSpec
 import com.example.blocker.Notify
 import com.example.blocker.OPEN_CHOICES
 import com.example.blocker.RECEIPT_HOUR_CHOICES
+import com.example.blocker.focusDoneSpec
 import com.example.blocker.UNLOCK_LIMIT_CHOICES
 import com.example.blocker.unlockLimitLabel
 import com.example.blocker.WAIT_CHOICES
@@ -61,6 +62,7 @@ private fun specFor(a: Alert, model: AppModel): NotifSpec {
         Alert.NUDGE -> nudgeSpec(u.totalToday, model.budget, u.apps.firstOrNull { it.pkg !in model.blocked })
         Alert.SEALED -> sealedSpec(model.blocked.firstOrNull()?.let(model::label) ?: "Instagram", model.attempts.coerceAtLeast(1), model.focusMs, model.focusLength)
         Alert.RECEIPT -> receiptSpec(u.totalToday, u.yesterday, u.apps.firstOrNull(), model.budget)
+        Alert.WINS -> focusDoneSpec((model.focusLength / 60_000).toInt())
     }
 }
 
@@ -122,6 +124,9 @@ fun SettingsScreen(model: AppModel, onReplayTutorial: () -> Unit) {
                 Chips(RECEIPT_HOUR_CHOICES, model.receiptHour, { "$it:00" }) { model.setInt(KEY_RECEIPT_HOUR, it) }
                 Spacer(Modifier.height(12.dp))
                 TestButton { test(Alert.RECEIPT) }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), thickness = 1.5.dp, color = Ink.copy(alpha = 0.2f))
+                ToggleRow(Alert.WINS.title, "A notification when you finish focus mode or keep a streak.", model.alerts[Alert.WINS] == true) { model.setAlert(Alert.WINS, it) }
+                TestButton { test(Alert.WINS) }
             }
         }
 

@@ -128,4 +128,32 @@ class LogicTest {
         val jan2 = java.util.Calendar.getInstance().apply { set(2026, 0, 2, 12, 0) }.timeInMillis
         assertEquals(listOf(2026002, 2026001, 2025365), dayKeysBack(3, jan2))
     }
+
+    @Test fun milestones() {
+        listOf(3, 7, 14, 21, 30, 60, 90).forEach { assertTrue(isMilestone(it)) }
+        listOf(0, 1, 2, 4, 8, 29, 31, 45).forEach { assertFalse(isMilestone(it)) }
+    }
+
+    @Test fun focusCountsOnlyWhenItRanOut() {
+        assertTrue(focusRanOut(1_000, 1_000 + 25 * 60_000L, 5, 5, 25 * 60_000L, 0))
+        assertFalse(focusRanOut(1_000, 1_000 + 60_000, 5, 5, 25 * 60_000L, 0))
+        assertFalse(focusRanOut(0, 99_999_999, 5, 5, 25 * 60_000L, 0))
+        assertFalse(focusRanOut(1_000, 1_000 + 25 * 60_000L, 5, 6, 25 * 60_000L, 0))
+        assertFalse(focusRanOut(1_000, 1_000 + 25 * 60_000L, 5, 5, 25 * 60_000L, 1_000))
+    }
+
+    @Test fun instantCancelsDontCount() {
+        assertFalse(cancelCounts(2_000, 600_000))
+        assertTrue(cancelCounts(10_000, 600_000))
+        assertTrue(cancelCounts(3_000, 5_000))
+        assertFalse(cancelCounts(2_000, 5_000))
+    }
+
+    @Test fun pendingWinsDiff() {
+        assertEquals(
+            listOf(Win(WinKind.FOCUS, 2, false), Win(WinKind.CLEAN, 7, true)),
+            pendingWins(5, 3, 1, 1, 7, 6, 2, 2),
+        )
+        assertEquals(emptyList<Win>(), pendingWins(5, 5, 1, 1, 3, 4, 0, 2))
+    }
 }

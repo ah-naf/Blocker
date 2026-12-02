@@ -68,7 +68,11 @@ fun bestRun(days: List<Boolean?>): Int {
 }
 
 /** [goal] / [goalBest] are null without usage access. Today counts while it stays good. */
-data class Streaks(val clean: Int, val cleanBest: Int, val goal: Int?, val goalBest: Int?) {
+/** [cleanDone] / [goalDone]: completed days only (up to yesterday), for celebrations. */
+data class Streaks(
+    val clean: Int, val cleanBest: Int, val goal: Int?, val goalBest: Int?,
+    val cleanDone: Int = 0, val goalDone: Int? = null,
+) {
     companion object {
         val EMPTY = Streaks(0, 0, null, null)
     }
@@ -87,12 +91,14 @@ fun Context.streaks(usage: UsageReport, hasUsage: Boolean, now: Long = System.cu
 
     var goal: Int? = null
     var goalBest: Int? = null
+    var goalDone: Int? = null
     if (hasUsage) {
         val underGoal = underGoal(usage, days)
         goal = currentRun(underGoal)
         goalBest = bestRun(underGoal)
+        goalDone = currentRun(underGoal.drop(1))
     }
-    return Streaks(currentRun(clean), bestRun(clean), goal, goalBest)
+    return Streaks(currentRun(clean), bestRun(clean), goal, goalBest, currentRun(clean.drop(1)), goalDone)
 }
 
 /** One entry per day in [days] (newest first): under that day's goal, or null when the minutes aren't known. */
