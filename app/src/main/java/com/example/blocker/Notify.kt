@@ -19,12 +19,15 @@ import com.example.blocker.ui.Receipt
 import com.example.blocker.ui.Vermilion
 import kotlin.math.abs
 
-/** The three alerts a person can switch on or off (ALERTS tab). */
-enum class Alert(val key: String) { NUDGE(KEY_ALERT_NUDGE), SEALED(KEY_ALERT_SEALED), RECEIPT(KEY_ALERT_RECEIPT) }
+/** The three alerts a person can switch on or off (SETTINGS tab). */
+enum class Alert(val key: String, val title: String) {
+    NUDGE(KEY_ALERT_NUDGE, "Screen-time warning"),
+    SEALED(KEY_ALERT_SEALED, "Blocked-app alert"),
+    RECEIPT(KEY_ALERT_RECEIPT, "Daily summary"),
+}
 
-/** One notification's copy and colours. Drives both the in-app preview card and the real RemoteViews notification. */
+/** One notification's copy and colours. Drives both the in-app preview and the real RemoteViews notification. */
 data class NotifSpec(
-    val caption: String,
     val badge: String,
     val badgeFill: Color,
     val badgeText: Color,
@@ -42,67 +45,63 @@ fun nudgeSpec(used: Int, budget: Int, top: AppUsage?): NotifSpec {
     val pct = if (budget > 0) used * 100 / budget else 0
     val left = budget - used
     return NotifSpec(
-        caption = "THE NUDGE · AT 80% AND 95% OF BUDGET",
         badge = "$pct%", badgeFill = Lime, badgeText = Ink,
-        title = if (left > 0) "${prose(left)} left in today's budget" else "Today's budget is spent",
-        body = top?.let { "${it.label} has eaten ${prose(it.minutes)}. Seal it before it takes the rest." }
-            ?: "Seal something before it takes the rest.",
+        title = if (left > 0) "${prose(left)} left of today's goal" else "You've reached today's goal",
+        body = top?.let { "${it.label} has used ${prose(it.minutes)} today. Block it to save the rest of your day." }
+            ?: "Block an app to save the rest of your day.",
         meter = if (budget > 0) used.toFloat() / budget else 0f,
-        meterLabel = "$used / $budget MIN",
-        primary = top?.let { "SEAL ${it.label.uppercase()}" } ?: "OPEN BLOCKER",
+        meterLabel = "$used OF $budget MIN USED",
+        primary = top?.let { "BLOCK ${it.label.uppercase()}" } ?: "OPEN BLOCKER",
         secondary = "NOT NOW",
     )
 }
 
-fun sealedSpec(app: String, attempts: Int, focusMs: Long): NotifSpec = NotifSpec(
-    caption = "THE BOUNCER · SEALED APP OPENED",
-    badge = "×$attempts", badgeFill = Vermilion, badgeText = Ink,
-    title = "$app stayed sealed",
-    body = "$attempts ${if (attempts == 1) "attempt" else "attempts"} today. " +
-        if (focusMs > 0) "Focus session ends in ${focusMs / 60_000 + 1} min." else "It opens only during an unlock window.",
-    meter = if (focusMs > 0) 1f - focusMs.toFloat() / FOCUS_MS else (attempts / 10f).coerceAtMost(1f),
-    meterLabel = if (focusMs > 0) "FOCUS · ${focusMs / 60_000 + 1} MIN LEFT" else "$attempts OF 10 ATTEMPTS",
-    primary = "OPEN LEDGER", secondary = "OK",
+fun sealedSpec(app: String, tries: Int, focusMs: Long, focusLength: Long): NotifSpec = NotifSpec(
+    badge = "×$tries", badgeFill = Vermilion, badgeText = Ink,
+    title = "$app is blocked",
+    body = "You tried to open it $tries ${if (tries == 1) "time" else "times"} today. " +
+        if (focusMs > 0) "Focus mode ends in ${focusMs / 60_000 + 1} min." else "To use it, request an unlock in Blocker.",
+    meter = if (focusMs > 0) 1f - focusMs.toFloat() / focusLength else (tries / 10f).coerceAtMost(1f),
+    meterLabel = if (focusMs > 0) "FOCUS MODE · ${focusMs / 60_000 + 1} MIN LEFT" else "$tries TRIES TODAY",
+    primary = "SEE HISTORY", secondary = "OK",
 )
 
 fun receiptSpec(total: Int, yesterday: Int, top: AppUsage?, budget: Int): NotifSpec {
     val change = if (yesterday > 0) (total - yesterday) * 100 / yesterday else null
     return NotifSpec(
-        caption = "THE RECEIPT · EVERY NIGHT ${RECEIPT_HOUR}:00",
         badge = "${total / 60}H${(total % 60).toString().padStart(2, '0')}", badgeFill = Cobalt, badgeText = Paper,
-        title = "Today's receipt is in",
+        title = "Your screen time today: ${prose(total)}",
         body = (change?.let { "${abs(it)}% ${if (it <= 0) "less" else "more"} than yesterday. " } ?: "") +
-            (top?.let { "Top spender: ${it.label}, ${prose(it.minutes)}." } ?: "No apps used yet."),
+            (top?.let { "Most used: ${it.label}, ${prose(it.minutes)}." } ?: "No apps used yet."),
         meter = if (budget > 0) total.toFloat() / budget else 0f,
-        meterLabel = "$total / $budget MIN",
-        primary = "VIEW LEDGER", secondary = "OK",
+        meterLabel = "$total OF $budget MIN GOAL",
+        primary = "SEE HISTORY", secondary = "OK",
     )
 }
 
-fun cooldownSpec(msLeft: Long): NotifSpec = NotifSpec(
-    caption = "COOLDOWN",
+fun cooldownSpec(msLeft: Long, waitMs: Long, openMs: Long): NotifSpec = NotifSpec(
     badge = formatTime(msLeft), badgeFill = Receipt, badgeText = Ink,
-    title = "Cooldown running",
-    body = "Lists and Settings open in ${formatTime(msLeft)}, then stay open for ${durationLabel(OPEN_MS)}.",
-    meter = 1f - msLeft.toFloat() / WAIT_MS,
-    meterLabel = "COOLDOWN · ${formatTime(msLeft)} LEFT",
-    primary = "VIEW", secondary = "LOCK AGAIN",
+    title = "Unlocking in ${formatTime(msLeft)}",
+    body = "Then you have ${durationLabel(openMs)} to unblock apps or change settings.",
+    meter = 1f - msLeft.toFloat() / waitMs,
+    meterLabel = "WAITING · ${formatTime(msLeft)} LEFT",
+    primary = "SEE COUNTDOWN", secondary = "CANCEL",
 )
 
-fun openSpec(msLeft: Long): NotifSpec = NotifSpec(
-    caption = "UNLOCK WINDOW",
+fun openSpec(msLeft: Long, openMs: Long): NotifSpec = NotifSpec(
     badge = "OPEN", badgeFill = Vermilion, badgeText = Ink,
-    title = "Unlock window open",
-    body = "Lists and Settings are open. They lock again in ${formatTime(msLeft)}.",
-    meter = msLeft.toFloat() / OPEN_MS,
+    title = "Unlocked: make your changes now",
+    body = "Apps, sites and settings lock again in ${formatTime(msLeft)}.",
+    meter = msLeft.toFloat() / openMs,
     meterLabel = "${formatTime(msLeft)} LEFT",
-    primary = "VIEW", secondary = "LOCK NOW",
+    primary = "SEE COUNTDOWN", secondary = "LOCK NOW",
 )
 
 const val EXTRA_TAB = "tab"
 const val TAB_TODAY = 0
-const val TAB_LEDGER = 1
-const val TAB_SEALS = 2
+const val TAB_HISTORY = 1
+const val TAB_BLOCK = 2
+const val TAB_SETTINGS = 3
 
 /**
  * Real notifications: custom RemoteViews (res/layout/notif_collapsed.xml + notif_expanded.xml) inside the
@@ -124,10 +123,10 @@ object Notify {
     fun ensureChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         listOf(
-            NotificationChannel(CH_NUDGE, "Nudges", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "At 80% and 95% of your daily budget" },
-            NotificationChannel(CH_SEALED, "Seal alerts", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When a sealed app is opened" },
-            NotificationChannel(CH_RECEIPT, "Daily receipt", NotificationManager.IMPORTANCE_LOW).apply { description = "Your day, itemised" },
-            NotificationChannel(CH_COOLDOWN, "Unlock cooldown", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CH_NUDGE, "Screen-time warnings", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When you get close to your daily goal" },
+            NotificationChannel(CH_SEALED, "Blocked-app alerts", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When you open a blocked app" },
+            NotificationChannel(CH_RECEIPT, "Daily summary", NotificationManager.IMPORTANCE_LOW).apply { description = "Your screen time, once a night" },
+            NotificationChannel(CH_COOLDOWN, "Unlock countdown", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(CH_OPEN, "Unlock window", NotificationManager.IMPORTANCE_HIGH),
         ).forEach(nm::createNotificationChannel)
     }
@@ -140,20 +139,20 @@ object Notify {
     }
 
     fun sealed(c: Context, app: String, attempts: Int, focusMs: Long) =
-        post(c, ID_SEALED, CH_SEALED, sealedSpec(app, attempts, focusMs), R.drawable.bg_badge_vermilion,
-            openApp(c, TAB_LEDGER, 21), action(c, NotifActionReceiver.DISMISS, ID_SEALED), openApp(c, TAB_SEALS, 20))
+        post(c, ID_SEALED, CH_SEALED, sealedSpec(app, attempts, focusMs, c.focusLengthMs()), R.drawable.bg_badge_vermilion,
+            openApp(c, TAB_HISTORY, 21), action(c, NotifActionReceiver.DISMISS, ID_SEALED), openApp(c, TAB_BLOCK, 20))
 
     fun receipt(c: Context, total: Int, yesterday: Int, top: AppUsage?, budget: Int) =
         post(c, ID_RECEIPT, CH_RECEIPT, receiptSpec(total, yesterday, top, budget), R.drawable.bg_badge_cobalt,
-            openApp(c, TAB_LEDGER, 31), action(c, NotifActionReceiver.DISMISS, ID_RECEIPT), openApp(c, TAB_TODAY, 30))
+            openApp(c, TAB_HISTORY, 31), action(c, NotifActionReceiver.DISMISS, ID_RECEIPT), openApp(c, TAB_TODAY, 30))
 
     fun cooldown(c: Context, msLeft: Long) = post(
-        c, ID_COOLDOWN, CH_COOLDOWN, cooldownSpec(msLeft), R.drawable.bg_badge_receipt,
+        c, ID_COOLDOWN, CH_COOLDOWN, cooldownSpec(msLeft, c.waitMs(), c.openMs()), R.drawable.bg_badge_receipt,
         openCooldown(c), action(c, NotifActionReceiver.RELOCK, ID_COOLDOWN), openCooldown(c), ongoing = true,
     )
 
     fun open(c: Context, msLeft: Long) = post(
-        c, ID_OPEN, CH_OPEN, openSpec(msLeft), R.drawable.bg_badge_vermilion,
+        c, ID_OPEN, CH_OPEN, openSpec(msLeft, c.openMs()), R.drawable.bg_badge_vermilion,
         openCooldown(c), action(c, NotifActionReceiver.RELOCK, ID_OPEN), openCooldown(c), timeout = msLeft,
     )
 

@@ -55,7 +55,7 @@ data class BlockInfo(val title: String, val icon: ImageBitmap?, val voice: Strin
 
 /**
  * Full-screen block notice, drawn by the accessibility service as an overlay (see BlockerService).
- * Slamming SEALED stamp, marching hazard tape, and a ticket: focus countdown, or today's attempt count.
+ * Slamming BLOCKED stamp, marching hazard tape, and a ticket: focus countdown, or how many tries today.
  */
 @Composable
 fun BlockScreen(info: BlockInfo, onHome: () -> Unit) {
@@ -98,14 +98,14 @@ fun BlockScreen(info: BlockInfo, onHome: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (focusMs > 0) {
-                    Text("FOCUS SESSION · UNSEALS IN", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
+                    Text("FOCUS MODE ENDS IN", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
                     Text(
                         formatHms(focusMs),
                         style = SealType.Numeral.copy(fontSize = 54.sp, lineHeight = 58.sp, letterSpacing = (-2).sp),
                         maxLines = 1,
                     )
                 } else {
-                    Text("ATTEMPTS TODAY", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
+                    Text("TRIES TODAY", style = SealType.Label, color = Ink.copy(alpha = 0.7f))
                     Text(
                         "#${info.attempts}",
                         style = SealType.Numeral.copy(fontSize = 54.sp, lineHeight = 58.sp, letterSpacing = (-2).sp),
@@ -113,14 +113,14 @@ fun BlockScreen(info: BlockInfo, onHome: () -> Unit) {
                     )
                 }
                 Text(
-                    "OPENS ONLY IN AN UNLOCK WINDOW",
+                    "TO USE IT, REQUEST AN UNLOCK IN BLOCKER",
                     style = SealType.Label.copy(fontSize = 10.sp),
                     color = Ink.copy(alpha = 0.7f),
                 )
             }
 
             BrutalButton(
-                text = "BACK TO REAL LIFE  →",
+                text = "GO BACK HOME  →",
                 onClick = onHome,
                 fill = Ink,
                 content = Lime,
@@ -131,7 +131,7 @@ fun BlockScreen(info: BlockInfo, onHome: () -> Unit) {
     }
 }
 
-/** Rubber stamp that slams down: overshoots in scale, lands at a tilt, buzzes the phone. */
+/** "BLOCKED" rubber stamp that slams down: overshoots in scale, lands at a tilt, buzzes the phone. */
 @Composable
 private fun SealedStamp() {
     val scale = remember { Animatable(2.6f) }
@@ -161,7 +161,7 @@ private fun SealedStamp() {
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             Text(
-                "SEALED",
+                "BLOCKED",
                 style = SealType.Numeral.copy(fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-2).sp),
                 maxLines = 1,
                 softWrap = false,

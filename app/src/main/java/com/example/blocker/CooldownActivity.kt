@@ -78,22 +78,22 @@ private fun CooldownScreen(onClose: () -> Unit) {
                 SectionLabel("UNLOCK")
                 when (u.phase) {
                     Phase.LOCKED -> Tag("LOCKED", Paper)
-                    Phase.WAITING -> Tag("COOLDOWN", Lime)
-                    Phase.OPEN -> Tag("OPEN", Vermilion)
+                    Phase.WAITING -> Tag("WAITING", Lime)
+                    Phase.OPEN -> Tag("UNLOCKED", Vermilion)
                 }
             }
             Spacer(Modifier.height(8.dp))
             Ruler()
             Spacer(Modifier.height(28.dp))
             OutlineTitle(
-                when (u.phase) { Phase.LOCKED -> "SEALED"; Phase.WAITING -> "COOLDOWN"; Phase.OPEN -> "OPEN" },
+                when (u.phase) { Phase.LOCKED -> "LOCKED"; Phase.WAITING -> "WAITING"; Phase.OPEN -> "UNLOCKED" },
                 fill = when (u.phase) { Phase.LOCKED -> Receipt; Phase.WAITING -> Lime; Phase.OPEN -> Vermilion },
                 fontSize = 52,
             )
         }
 
         Column {
-            SectionLabel(when (u.phase) { Phase.LOCKED -> "NOTHING RUNNING"; Phase.WAITING -> "UNTIL THE WINDOW OPENS"; Phase.OPEN -> "LEFT IN THE WINDOW" })
+            SectionLabel(when (u.phase) { Phase.LOCKED -> "NO UNLOCK REQUESTED"; Phase.WAITING -> "UNTIL UNLOCKED"; Phase.OPEN -> "LEFT TO MAKE CHANGES" })
             Text(
                 if (u.phase == Phase.LOCKED) "--:--" else formatTime(u.msLeft),
                 style = SealType.Numeral.copy(fontSize = 110.sp, lineHeight = 110.sp),
@@ -102,17 +102,17 @@ private fun CooldownScreen(onClose: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             SegmentBar(
                 when (u.phase) {
-                    Phase.WAITING -> 1f - u.msLeft.toFloat() / WAIT_MS
-                    Phase.OPEN -> u.msLeft.toFloat() / OPEN_MS
+                    Phase.WAITING -> 1f - u.msLeft.toFloat() / ctx.waitMs()
+                    Phase.OPEN -> u.msLeft.toFloat() / ctx.openMs()
                     Phase.LOCKED -> 0f
                 },
             )
             Spacer(Modifier.height(18.dp))
             Text(
                 when (u.phase) {
-                    Phase.WAITING -> "Sit with it. Lists and Settings open at zero, for ${durationLabel(OPEN_MS)}."
-                    Phase.OPEN -> "Do what you came to do. It seals itself at zero."
-                    Phase.LOCKED -> "Request an unlock on the SEALS tab to start a ${durationLabel(WAIT_MS)} cooldown."
+                    Phase.WAITING -> "Still want it? At zero you get ${durationLabel(ctx.openMs())} to unblock apps or change settings."
+                    Phase.OPEN -> "Make your changes now. Everything locks again at zero."
+                    Phase.LOCKED -> "Request an unlock in the Block tab. You'll wait ${durationLabel(ctx.waitMs())} first."
                 },
                 style = SealType.Voice,
             )
@@ -121,7 +121,7 @@ private fun CooldownScreen(onClose: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (u.phase != Phase.LOCKED) {
                 BrutalButton(
-                    if (u.phase == Phase.OPEN) "SEAL IT NOW" else "CANCEL COOLDOWN",
+                    if (u.phase == Phase.OPEN) "LOCK NOW" else "CANCEL UNLOCK",
                     { ctx.clearUnlock() },
                     fill = Receipt,
                     shadow = 4.dp,

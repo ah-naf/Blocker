@@ -50,8 +50,8 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun LedgerScreen(model: AppModel) {
-    var range by rememberSaveable { mutableIntStateOf(1) } // 0 day · 1 week · 2 month
+fun HistoryScreen(model: AppModel) {
+    var range by rememberSaveable { mutableIntStateOf(1) } // 0 today · 1 last 7 days · 2 last 30 days
     val u = model.usage
     val values = when (range) { 0 -> u.hourly; 1 -> u.days.takeLast(7); else -> u.days }
     val labels = when (range) {
@@ -62,10 +62,10 @@ fun LedgerScreen(model: AppModel) {
     val highlight = if (range == 0) Calendar.getInstance().get(Calendar.HOUR_OF_DAY) else values.size - 1
     val budget = if (range == 0) null else model.budget
     val headline = if (range == 0) values.sum() else values.sum() / values.size.coerceAtLeast(1)
-    val caption = when (range) { 0 -> "TOTAL · TODAY"; 1 -> "DAILY AVERAGE · 7D"; else -> "DAILY AVERAGE · 30D" }
+    val caption = when (range) { 0 -> "SCREEN TIME TODAY"; 1 -> "AVERAGE PER DAY · LAST 7 DAYS"; else -> "AVERAGE PER DAY · LAST 30 DAYS" }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        item { OutlineTitle("LEDGER", fill = Lime) }
+        item { OutlineTitle("HISTORY", fill = Lime) }
 
         if (!model.protection.usage) {
             item { UsageAccessCard() }
@@ -74,7 +74,7 @@ fun LedgerScreen(model: AppModel) {
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("DAY", "WEEK", "MONTH").forEachIndexed { i, t ->
+                listOf("TODAY", "7 DAYS", "30 DAYS").forEachIndexed { i, t ->
                     BrutalChip(t, selected = range == i, onClick = { range = i }, modifier = Modifier.weight(1f))
                 }
             }
@@ -89,12 +89,12 @@ fun LedgerScreen(model: AppModel) {
                 BarChart(values, labels, highlight, budget)
                 if (budget != null) {
                     Spacer(Modifier.height(10.dp))
-                    Text("- - -  daily budget ${fmtMinutes(budget)}", style = SealType.Body.copy(fontSize = 11.sp))
+                    Text("- - -  your daily goal: ${fmtMinutes(budget)}. Red bars went over it.", style = SealType.Body.copy(fontSize = 11.sp))
                 }
             }
         }
 
-        item { SectionLabel("BY APP · TODAY") }
+        item { SectionLabel("APPS USED TODAY") }
 
         val maxMin = u.apps.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
         items(u.apps, key = { it.pkg }) { app ->
@@ -112,7 +112,7 @@ fun LedgerScreen(model: AppModel) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "${categoryName(app.category)} · ${app.opens} OPENS" + if (sealed) " · SEALED" else "",
+                        "${categoryName(app.category)} · OPENED ${app.opens}×" + if (sealed) " · BLOCKED" else "",
                         style = SealType.Label.copy(fontSize = 10.sp),
                         color = Ink.copy(alpha = 0.65f),
                     )
@@ -132,8 +132,8 @@ private fun patternNote(model: AppModel): String? {
     val start = (0 until 24).maxByOrNull { h[it] + h[(it + 1) % 24] } ?: return null
     if (h[start] + h[(start + 1) % 24] == 0) return null
     val window = "%02d:00 and %02d:00".format(start, (start + 2) % 24)
-    return if (top.pkg in model.blocked) "Your busiest hours are between $window. ${top.label} is already sealed. Good."
-    else "You reach for ${top.label} most between $window. That's your window to seal it."
+    return if (top.pkg in model.blocked) "You use your phone most between $window. ${top.label} is already blocked. Nice."
+    else "You use ${top.label} most between $window. Try blocking it during those hours."
 }
 
 /** A taped-on sticky note with an observation. */
@@ -149,7 +149,7 @@ private fun PatternNote(text: String) {
                 .border(2.5.dp, Ink)
                 .padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 18.dp),
         ) {
-            SectionLabel("PATTERN SPOTTED · 7 DAYS")
+            SectionLabel("YOUR HABIT · LAST 7 DAYS")
             Spacer(Modifier.height(6.dp))
             Text(text, style = SealType.Voice.copy(fontSize = 20.sp, lineHeight = 26.sp))
         }

@@ -21,17 +21,47 @@ import kotlinx.coroutines.withContext
 
 data class InstalledApp(val pkg: String, val label: String, val category: Int)
 
-/** ON/OFF for each setup step on the SEALS tab. */
+/** ON/OFF for each permission. [autostart] is null when it can't be read (or the phone isn't a Xiaomi). */
 data class Protection(
     val accessibility: Boolean = false,
     val admin: Boolean = false,
     val usage: Boolean = false,
     val notifications: Boolean = false,
+    val autostart: Boolean? = null,
     val dnsPermission: Boolean = false,
     val dns: Boolean = false,
 ) {
-    /** Everything required is on, and the optional DNS filter is on or was never set up. */
-    val complete get() = accessibility && admin && usage && notifications && (dns || !dnsPermission)
+    /** Every permission the app asks for is on. The adult DNS filter is optional and not counted. */
+    val complete get() = accessibility && admin && usage && notifications && autostart != false
+    val missing get() = listOf(accessibility, admin, usage, notifications, autostart != false).count { !it }
+}
+
+val isXiaomi: Boolean = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+    Build.BRAND.lowercase() in setOf("xiaomi", "redmi", "poco")
+
+/**
+ * Xiaomi "Autostart" (MIUI app op 10008). Without it the accessibility service gets no events.
+ * Read through a hidden AppOpsManager method; null if the phone isn't a Xiaomi or the read fails.
+ */
+fun Context.autostartAllowed(): Boolean? {
+    if (!isXiaomi) return null
+    return try {
+        val ops = getSystemService(android.app.AppOpsManager::class.java)
+        val m = ops.javaClass.getMethod("checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
+        m.invoke(ops, 10008, android.os.Process.myUid(), packageName) as Int == android.app.AppOpsManager.MODE_ALLOWED
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** Opens Xiaomi's Autostart list, or App info if that screen isn't there. */
+fun Context.openAutostart() {
+    val autostart = Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))
+    try {
+        startActivity(autostart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 }
 
 /** Screen state for the whole app. Reads prefs and usage; every write goes through prefs, so the service sees it too. */
@@ -57,6 +87,13 @@ class AppModel(private val c: Context) {
     var attempts by mutableIntStateOf(c.attemptsToday()); private set
     var protection by mutableStateOf(Protection()); private set
     var usage by mutableStateOf(UsageReport.EMPTY); private set
+    var onboarded by mutableStateOf(c.onboarded()); private set
+    var waitMs by mutableLongStateOf(c.waitMs()); private set
+    var openMs by mutableLongStateOf(c.openMs()); private set
+    var focusLength by mutableLongStateOf(c.focusLengthMs()); private set
+    var warnFirst by mutableIntStateOf(c.warnFirst()); private set
+    var warnSecond by mutableIntStateOf(c.warnSecond()); private set
+    var receiptHour by mutableIntStateOf(c.receiptHour()); private set
 
     val open get() = unlock.phase == Phase.OPEN
 
@@ -82,6 +119,7 @@ class AppModel(private val c: Context) {
                 ?.contains("${c.packageName}/") == true,
             admin = c.getSystemService(DevicePolicyManager::class.java).isAdminActive(ComponentName(c, AdminReceiver::class.java)),
             usage = c.hasUsageAccess(),
+            autostart = c.autostartAllowed(),
             notifications = Build.VERSION.SDK_INT < 33 ||
                 c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
             dnsPermission = c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED,
@@ -96,6 +134,13 @@ class AppModel(private val c: Context) {
         domains = p.strings(KEY_DOMAINS)
         budget = c.budgetMin()
         alerts = Alert.entries.associateWith { c.alertOn(it.key) }
+        onboarded = c.onboarded()
+        waitMs = c.waitMs()
+        openMs = c.openMs()
+        focusLength = c.focusLengthMs()
+        warnFirst = c.warnFirst()
+        warnSecond = c.warnSecond()
+        receiptHour = c.receiptHour()
     }
 
     suspend fun loadUsage() {
@@ -126,6 +171,19 @@ class AppModel(private val c: Context) {
     }
 
     fun chooseBudget(min: Int) = c.prefs().edit().putInt(KEY_BUDGET, min).apply()
+
+    fun finishTutorial() = c.prefs().edit().putBoolean(KEY_ONBOARDED, true).apply()
+    fun replayTutorial() = c.prefs().edit().putBoolean(KEY_ONBOARDED, false).apply()
+
+    /** Timing settings: anything that weakens blocking (see [weakens]) needs the unlock window. */
+    fun setTiming(key: String, ms: Long) {
+        val old = c.prefs().getLong(key, when (key) { KEY_WAIT_MS -> WAIT_MS; KEY_OPEN_MS -> OPEN_MS; else -> FOCUS_MS })
+        if (weakens(key, old, ms) && !(key == KEY_FOCUS_MS && focusMs == 0L) && !requireOpen()) return
+        c.prefs().edit().putLong(key, ms).apply()
+        tick()
+    }
+
+    fun setInt(key: String, v: Int) = c.prefs().edit().putInt(key, v).apply()
 
     fun setAlert(a: Alert, on: Boolean) = c.prefs().edit().putBoolean(a.key, on).apply()
 

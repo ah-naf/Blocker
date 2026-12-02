@@ -45,12 +45,15 @@ data class Unlock(val phase: Phase, val msLeft: Long)
 
 // Timestamps use SystemClock.elapsedRealtime() + BOOT_COUNT so clock changes cannot skip the wait,
 // and reboots (which reset elapsedRealtime) invalidate any active cooldown or open window.
-fun unlockState(nowElapsed: Long, requestedElapsed: Long, nowBoot: Int = 0, requestedBoot: Int = 0): Unlock {
+fun unlockState(
+    nowElapsed: Long, requestedElapsed: Long, nowBoot: Int = 0, requestedBoot: Int = 0,
+    waitMs: Long = WAIT_MS, openMs: Long = OPEN_MS,
+): Unlock {
     if (requestedElapsed <= 0 || nowElapsed < requestedElapsed || nowBoot != requestedBoot) return Unlock(Phase.LOCKED, 0)
     val e = nowElapsed - requestedElapsed
     return when {
-        e < WAIT_MS -> Unlock(Phase.WAITING, WAIT_MS - e)
-        e < WAIT_MS + OPEN_MS -> Unlock(Phase.OPEN, WAIT_MS + OPEN_MS - e)
+        e < waitMs -> Unlock(Phase.WAITING, waitMs - e)
+        e < waitMs + openMs -> Unlock(Phase.OPEN, waitMs + openMs - e)
         else -> Unlock(Phase.LOCKED, 0)
     }
 }
@@ -83,6 +86,8 @@ fun Context.unlock(): Unlock {
         p.getLong(KEY_UNLOCK_ELAPSED, 0),
         bootCount(),
         p.getInt(KEY_UNLOCK_BOOT, -2),
+        waitMs(),
+        openMs(),
     )
 }
 
@@ -154,18 +159,18 @@ fun formatHms(ms: Long): String {
 }
 
 /** Milliseconds left in a focus session started at [startElapsed]; 0 when none is running. Same clock rules as [unlockState]. */
-fun focusLeft(nowElapsed: Long, startElapsed: Long, nowBoot: Int = 0, startBoot: Int = 0): Long {
+fun focusLeft(nowElapsed: Long, startElapsed: Long, nowBoot: Int = 0, startBoot: Int = 0, lengthMs: Long = FOCUS_MS): Long {
     if (startElapsed <= 0 || nowElapsed < startElapsed || nowBoot != startBoot) return 0
-    return (FOCUS_MS - (nowElapsed - startElapsed)).coerceAtLeast(0)
+    return (lengthMs - (nowElapsed - startElapsed)).coerceAtLeast(0)
 }
 
-/** Highest nudge threshold reached: 0, 80 or 95 (percent of the daily budget). */
-fun nudgeLevel(usedMin: Int, budgetMin: Int): Int {
+/** Highest warning threshold reached: 0, [first] or [second] (percent of the daily goal). */
+fun nudgeLevel(usedMin: Int, budgetMin: Int, first: Int = 80, second: Int = 95): Int {
     if (budgetMin <= 0) return 0
     val pct = usedMin * 100 / budgetMin
     return when {
-        pct >= 95 -> 95
-        pct >= 80 -> 80
+        pct >= second -> second
+        pct >= first -> first
         else -> 0
     }
 }
@@ -184,6 +189,7 @@ fun Context.focusLeft(): Long = focusLeft(
     prefs().getLong(KEY_FOCUS_ELAPSED, 0),
     bootCount(),
     prefs().getInt(KEY_FOCUS_BOOT, -2),
+    focusLengthMs(),
 )
 
 fun Context.startFocus() {
@@ -221,4 +227,38 @@ fun Context.appCategory(pkg: String): Int = try {
     packageManager.getApplicationInfo(pkg, 0).category
 } catch (e: Exception) {
     -1
+}
+
+// ---- Settings (SETTINGS tab). Defaults are the values the app shipped with. ----
+
+const val KEY_ONBOARDED = "onboarded"
+const val KEY_WAIT_MS = "waitMs"
+const val KEY_OPEN_MS = "openMs"
+const val KEY_FOCUS_MS = "focusMs"
+const val KEY_WARN_FIRST = "warnFirst"
+const val KEY_WARN_SECOND = "warnSecond"
+const val KEY_RECEIPT_HOUR = "receiptHour"
+
+/** Debug builds count the wait in seconds so testing doesn't take minutes. */
+val WAIT_CHOICES: List<Long> = if (BuildConfig.DEBUG) listOf(5_000L, 30_000L, 60_000L, 5 * 60_000L)
+else listOf(5 * 60_000L, 10 * 60_000L, 15 * 60_000L, 30 * 60_000L)
+val OPEN_CHOICES = listOf(2 * 60_000L, 5 * 60_000L, 10 * 60_000L)
+val FOCUS_CHOICES = listOf(15 * 60_000L, 25 * 60_000L, 45 * 60_000L, 60 * 60_000L)
+val WARN_FIRST_CHOICES = listOf(50, 70, 80, 90)
+val WARN_SECOND_CHOICES = listOf(90, 95, 100)
+val RECEIPT_HOUR_CHOICES = listOf(20, 21, 22, 23)
+
+fun Context.waitMs(): Long = prefs().getLong(KEY_WAIT_MS, WAIT_MS)
+fun Context.openMs(): Long = prefs().getLong(KEY_OPEN_MS, OPEN_MS)
+fun Context.focusLengthMs(): Long = prefs().getLong(KEY_FOCUS_MS, FOCUS_MS)
+fun Context.warnFirst(): Int = prefs().getInt(KEY_WARN_FIRST, 80)
+fun Context.warnSecond(): Int = prefs().getInt(KEY_WARN_SECOND, 95)
+fun Context.receiptHour(): Int = prefs().getInt(KEY_RECEIPT_HOUR, RECEIPT_HOUR)
+fun Context.onboarded(): Boolean = prefs().getBoolean(KEY_ONBOARDED, false)
+
+/** A settings change that makes blocking weaker needs the unlock window; a stricter one is always allowed. */
+fun weakens(key: String, old: Long, new: Long): Boolean = when (key) {
+    KEY_WAIT_MS, KEY_FOCUS_MS -> new < old   // shorter wait / shorter focus
+    KEY_OPEN_MS -> new > old                 // longer open window
+    else -> false
 }

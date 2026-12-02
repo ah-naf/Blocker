@@ -120,7 +120,7 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    /** Budget nudge at 80% and 95% (once each per day), and the receipt once a night after [RECEIPT_HOUR]:00. */
+    /** Screen-time warning at the two thresholds (once each per day), and the daily summary once a night after the chosen hour. */
     private fun checkAlerts() {
         if (!hasUsageAccess()) return
         val p = prefs()
@@ -128,14 +128,14 @@ class BlockerService : AccessibilityService() {
         val budget = budgetMin()
         if (alertOn(KEY_ALERT_NUDGE)) {
             val (used, top) = minutesToday()
-            val level = nudgeLevel(used, budget)
+            val level = nudgeLevel(used, budget, warnFirst(), warnSecond())
             val sent = if (p.getInt(KEY_NUDGE_DAY, 0) == today) p.getInt(KEY_NUDGE_LEVEL, 0) else 0
             if (level > sent) {
                 p.edit().putInt(KEY_NUDGE_DAY, today).putInt(KEY_NUDGE_LEVEL, level).apply()
                 Notify.nudge(this, used, budget, top)
             }
         }
-        if (alertOn(KEY_ALERT_RECEIPT) && Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= RECEIPT_HOUR &&
+        if (alertOn(KEY_ALERT_RECEIPT) && Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= receiptHour() &&
             p.getInt(KEY_RECEIPT_DAY, 0) != today
         ) {
             p.edit().putInt(KEY_RECEIPT_DAY, today).apply()
@@ -162,7 +162,7 @@ class BlockerService : AccessibilityService() {
 
     private val categories = HashMap<String, Int>()
 
-    /** On the block list, or a game / social / video / news app while a focus session runs. */
+    /** On the block list, or a game / social / video / news app while focus mode runs. */
     private fun sealed(pkg: String): Boolean =
         pkg in prefs().strings(KEY_APPS) ||
             (focusLeft() > 0 && isDistracting(categories.getOrPut(pkg) { appCategory(pkg) }))
@@ -187,7 +187,7 @@ class BlockerService : AccessibilityService() {
                 // Title == app name is Blocker's own accessibility page (the on/off toggle).
                 if (isBlockedSettingsTitle(title, name) || (title.contains("App info", ignoreCase = true) &&
                         StringBuilder().also { collectText(root, it) }.contains(name, ignoreCase = true))
-                ) block("Settings", SETTINGS, "This page is locked. Request an unlock in Blocker first.", countsAsAttempt = false)
+                ) block("Settings", SETTINGS, "This settings page is locked. Request an unlock in Blocker to open it.", countsAsAttempt = false)
             }
         }
     }

@@ -85,4 +85,23 @@ class LogicTest {
         assertEquals(95, nudgeLevel(500, 180))
         assertEquals(0, nudgeLevel(100, 0))
     }
+
+    @Test fun customTimings() {
+        val r = 1_000_000L
+        assertEquals(Unlock(Phase.WAITING, 30_000), unlockState(r, r, waitMs = 30_000, openMs = 60_000))
+        assertEquals(Unlock(Phase.OPEN, 60_000), unlockState(r + 30_000, r, waitMs = 30_000, openMs = 60_000))
+        assertEquals(Unlock(Phase.LOCKED, 0), unlockState(r + 90_000, r, waitMs = 30_000, openMs = 60_000))
+        assertEquals(15 * 60_000L, focusLeft(r, r, lengthMs = 15 * 60_000L))
+        assertEquals(70, nudgeLevel(126, 180, first = 70, second = 90))
+        assertEquals(90, nudgeLevel(162, 180, first = 70, second = 90))
+    }
+
+    @Test fun weakeningNeedsUnlock() {
+        assertTrue(weakens(KEY_WAIT_MS, 600_000, 300_000))
+        assertFalse(weakens(KEY_WAIT_MS, 300_000, 600_000))
+        assertTrue(weakens(KEY_OPEN_MS, 300_000, 600_000))
+        assertFalse(weakens(KEY_OPEN_MS, 300_000, 120_000))
+        assertTrue(weakens(KEY_FOCUS_MS, 25 * 60_000L, 15 * 60_000L))
+        assertFalse(weakens(KEY_BUDGET, 100, 50))
+    }
 }

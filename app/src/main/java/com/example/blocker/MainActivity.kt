@@ -1,10 +1,7 @@
 package com.example.blocker
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color as AColor
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -48,15 +45,16 @@ import com.example.blocker.ui.Paper
 import com.example.blocker.ui.SealTheme
 import com.example.blocker.ui.SealType
 import com.example.blocker.ui.hardShadow
-import com.example.blocker.ui.screens.AlertsScreen
-import com.example.blocker.ui.screens.LedgerScreen
-import com.example.blocker.ui.screens.SealsScreen
+import com.example.blocker.ui.screens.BlockListScreen
+import com.example.blocker.ui.screens.HistoryScreen
+import com.example.blocker.ui.screens.SettingsScreen
 import com.example.blocker.ui.screens.TodayScreen
+import com.example.blocker.ui.screens.TutorialScreen
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private lateinit var model: AppModel
-    private var tab by mutableIntStateOf(TAB_SEALS)
+    private var tab by mutableIntStateOf(TAB_TODAY)
     private var resumes by mutableIntStateOf(0)
 
     override fun onCreate(b: Bundle?) {
@@ -67,11 +65,9 @@ class MainActivity : ComponentActivity() {
         )
         model = AppModel(applicationContext)
         model.reload()
-        // First run lands on SEALS (setup); after that on TODAY once usage access is on.
-        tab = intent.getIntExtra(EXTRA_TAB, if (model.protection.usage) TAB_TODAY else TAB_SEALS)
+        // TODAY once screen time is available; otherwise BLOCK, where setup and the app list are.
+        tab = intent.getIntExtra(EXTRA_TAB, if (model.protection.usage) TAB_TODAY else TAB_BLOCK)
         setContent { SealTheme { BlockerApp(model, tab, resumes) { tab = it } } }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onNewIntent(i: Intent) {
@@ -84,15 +80,9 @@ class MainActivity : ComponentActivity() {
         model.reload()
         resumes++
     }
-
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(code: Int, perms: Array<String>, results: IntArray) {
-        super.onRequestPermissionsResult(code, perms, results)
-        model.reload()
-    }
 }
 
-private val tabs = listOf("TODAY", "LEDGER", "SEALS", "ALERTS")
+private val tabs = listOf("TODAY", "HISTORY", "BLOCK", "SETTINGS")
 
 @Composable
 private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> Unit) {
@@ -110,6 +100,12 @@ private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> 
         }
     }
 
+    // First run (or "Show the guide again"): the guide replaces the tabs until it's finished or skipped.
+    if (!model.onboarded) {
+        TutorialScreen(model) { onTab(TAB_BLOCK) }
+        return
+    }
+
     Scaffold(
         containerColor = Paper,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -122,10 +118,10 @@ private fun BlockerApp(model: AppModel, tab: Int, resumes: Int, onTab: (Int) -> 
                 label = "tab",
             ) { t ->
                 when (t) {
-                    TAB_TODAY -> TodayScreen(model)
-                    TAB_LEDGER -> LedgerScreen(model)
-                    TAB_SEALS -> SealsScreen(model)
-                    else -> AlertsScreen(model)
+                    TAB_TODAY -> TodayScreen(model) { onTab(TAB_SETTINGS) }
+                    TAB_HISTORY -> HistoryScreen(model)
+                    TAB_BLOCK -> BlockListScreen(model)
+                    else -> SettingsScreen(model) { }
                 }
             }
         }
