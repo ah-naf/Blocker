@@ -1,0 +1,236 @@
+package com.example.blocker.ui.screens
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.blocker.AppModel
+import com.example.blocker.BUDGET_CHOICES
+import com.example.blocker.FOCUS_MS
+import com.example.blocker.UsageReport
+import com.example.blocker.fmtMinutes
+import com.example.blocker.formatTime
+import com.example.blocker.ui.Barcode
+import com.example.blocker.ui.BrutalButton
+import com.example.blocker.ui.BrutalChip
+import com.example.blocker.ui.Cobalt
+import com.example.blocker.ui.Ink
+import com.example.blocker.ui.Leader
+import com.example.blocker.ui.Lime
+import com.example.blocker.ui.Paper
+import com.example.blocker.ui.PunchStrip
+import com.example.blocker.ui.Receipt
+import com.example.blocker.ui.Ruler
+import com.example.blocker.ui.SealType
+import com.example.blocker.ui.SectionLabel
+import com.example.blocker.ui.SegmentBar
+import com.example.blocker.ui.Tag
+import com.example.blocker.ui.Vermilion
+import com.example.blocker.ui.ZigZagShape
+import com.example.blocker.ui.brutal
+import com.example.blocker.ui.hardShadow
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+/** Shared list padding: the extra right/bottom room is for the hard shadows. */
+val ScreenPadding = PaddingValues(start = 20.dp, end = 26.dp, top = 10.dp, bottom = 28.dp)
+
+@Composable
+fun TodayScreen(model: AppModel) {
+    val u = model.usage
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        item { Masthead() }
+        if (!model.protection.usage) {
+            item { UsageAccessCard() }
+        } else {
+            item { Hero(u) }
+            item { BudgetCard(model) }
+            item { StripCard(u) }
+            item { ReceiptCard(model) }
+        }
+        item { FocusCard(model) }
+    }
+}
+
+@Composable
+private fun Masthead() {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text("BLOCKER", style = SealType.Headline.copy(fontSize = 34.sp))
+                Text("®", style = SealType.Label, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
+            }
+            Text(SimpleDateFormat("EEE dd MMM yyyy", Locale.ENGLISH).format(Date()).uppercase(), style = SealType.Label)
+        }
+        Spacer(Modifier.height(8.dp))
+        Ruler()
+    }
+}
+
+@Composable
+fun UsageAccessCard() {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().brutal(Receipt).padding(16.dp)) {
+        SectionLabel("SCREEN TIME · TODAY")
+        Spacer(Modifier.height(6.dp))
+        Text("Blocker can't see your screen time yet.", style = SealType.Voice.copy(fontSize = 20.sp, lineHeight = 26.sp))
+        Spacer(Modifier.height(8.dp))
+        Text("Settings → Usage access → Blocker → Allow. Blocking works without it.", style = SealType.Body.copy(fontSize = 12.sp))
+        Spacer(Modifier.height(14.dp))
+        BrutalButton("GRANT USAGE ACCESS  →", { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) })
+    }
+}
+
+@Composable
+private fun Hero(u: UsageReport) {
+    val total = u.totalToday
+    Column {
+        SectionLabel("SCREEN TIME · TODAY")
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("${total / 60}", style = SealType.Numeral)
+            Text("H", style = SealType.Headline.copy(fontSize = 30.sp), modifier = Modifier.padding(start = 4.dp, end = 14.dp, bottom = 12.dp))
+            Text((total % 60).toString().padStart(2, '0'), style = SealType.Numeral)
+            Text("M", style = SealType.Headline.copy(fontSize = 30.sp), modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (u.yesterday > 0) {
+                val pct = (total - u.yesterday) * 100 / u.yesterday
+                if (pct <= 0) Tag("▼ ${abs(pct)}% VS YESTERDAY", Lime) else Tag("▲ $pct% VS YESTERDAY", Vermilion)
+            }
+            Tag("${u.pickups} PICKUPS", Paper)
+        }
+    }
+}
+
+@Composable
+private fun BudgetCard(model: AppModel) {
+    val total = model.usage.totalToday
+    val left = (model.budget - total).coerceAtLeast(0)
+    Column(Modifier.fillMaxWidth().brutal(Receipt).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("DAILY BUDGET · ${fmtMinutes(model.budget)}")
+            Tag(if (left > 0) "${fmtMinutes(left)} LEFT" else "OVER BUDGET", Vermilion)
+        }
+        Spacer(Modifier.height(14.dp))
+        SegmentBar(total.toFloat() / model.budget)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BUDGET_CHOICES.forEach { m ->
+                BrutalChip("${m / 60}H", model.budget == m, { model.chooseBudget(m) }, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StripCard(u: UsageReport) {
+    val now = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val peak = u.hourly.indices.maxByOrNull { u.hourly[it] } ?: 0
+    val note = when {
+        u.hourly[peak] == 0 -> "Nothing on the clock yet. Keep it that way."
+        peak >= 18 -> "Peak %02d:00 — ${u.hourly[peak]} minutes. Your phone owns your evenings.".format(peak)
+        peak < 12 -> "Peak %02d:00 — ${u.hourly[peak]} minutes. Mornings are the danger zone.".format(peak)
+        else -> "Peak %02d:00 — ${u.hourly[peak]} minutes. Afternoons are the danger zone.".format(peak)
+    }
+    Column(Modifier.fillMaxWidth().brutal(Receipt).padding(16.dp)) {
+        SectionLabel("HOUR BY HOUR")
+        Spacer(Modifier.height(14.dp))
+        PunchStrip(u.hourly, now)
+        Spacer(Modifier.height(10.dp))
+        Text(note, style = SealType.Body.copy(fontSize = 12.sp))
+    }
+}
+
+@Composable
+private fun ReceiptCard(model: AppModel) {
+    val zig = ZigZagShape()
+    val u = model.usage
+    val top = u.apps.take(5)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { rotationZ = -1.1f }
+            .hardShadow(6.dp, Ink, zig)
+            .background(Receipt, zig)
+            .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 34.dp),
+    ) {
+        Text("— TIME SPENT —", style = SealType.Label, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(
+            SimpleDateFormat("dd.MM.yyyy  ·  HH:mm", Locale.ENGLISH).format(Date()),
+            style = SealType.Body.copy(fontSize = 11.sp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+        )
+        if (top.isEmpty()) Text("NO APPS YET", style = SealType.Body.copy(fontSize = 13.sp), modifier = Modifier.padding(vertical = 5.dp))
+        top.forEach { app ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Bottom) {
+                Text(app.label.uppercase(), style = SealType.Body.copy(fontSize = 13.sp), maxLines = 1)
+                if (app.pkg in model.blocked) Text(" ■", style = SealType.Body.copy(fontSize = 13.sp), color = Vermilion)
+                Leader(Modifier.weight(1f).padding(horizontal = 4.dp))
+                Text(fmtMinutes(app.minutes), style = SealType.Label.copy(fontSize = 13.sp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Text("TOTAL", style = SealType.Title)
+            Leader(Modifier.weight(1f).padding(horizontal = 4.dp))
+            Text(fmtMinutes(u.totalToday), style = SealType.Title)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("■ = sealed app", style = SealType.Body.copy(fontSize = 11.sp), color = Ink.copy(alpha = 0.6f))
+        Spacer(Modifier.height(14.dp))
+        Barcode(seed = u.totalToday.toLong())
+    }
+}
+
+@Composable
+private fun FocusCard(model: AppModel) {
+    val active = model.focusMs > 0
+    Column(Modifier.fillMaxWidth().brutal(Cobalt, shadow = 6.dp).padding(18.dp)) {
+        Text("FOCUS SESSION", style = SealType.Label, color = Lime)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            formatTime(if (active) model.focusMs else FOCUS_MS),
+            style = SealType.Numeral.copy(fontSize = 64.sp, lineHeight = 64.sp),
+            color = Paper,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Every game, social, video and news app, sealed. Plus your list. No debate.",
+            style = SealType.Voice.copy(fontSize = 18.sp, lineHeight = 24.sp),
+            color = Paper,
+        )
+        Spacer(Modifier.height(18.dp))
+        BrutalButton(
+            text = if (active) "BREAK THE SEAL (END)" else "SEAL EVERYTHING  →",
+            onClick = { if (active) model.endFocus() else model.startFocus() },
+            fill = Lime,
+        )
+        if (active) {
+            Text("Ending early needs an unlock window.", style = SealType.Body.copy(fontSize = 11.sp), color = Paper.copy(alpha = 0.8f))
+        }
+    }
+}

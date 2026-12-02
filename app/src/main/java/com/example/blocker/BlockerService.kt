@@ -1,10 +1,6 @@
 package com.example.blocker
 
 import android.accessibilityservice.AccessibilityService
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.admin.DeviceAdminReceiver
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -15,11 +11,23 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.TextView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.blocker.ui.SealTheme
+import java.util.Calendar
+import java.util.concurrent.Executors
 
 class AdminReceiver : DeviceAdminReceiver()
 
@@ -34,18 +42,18 @@ class BootReceiver : BroadcastReceiver() {
 
 private const val CHROME = "com.android.chrome"
 private const val CHROME_URL_BAR = "com.android.chrome:id/url_bar"
-private const val CH_COOLDOWN = "cooldown"
-private const val CH_OPEN = "window"
-private const val ID_COOLDOWN = 1
-private const val ID_OPEN = 2
 private const val SETTINGS = "com.android.settings"
 private val SETTINGS_TITLE_IDS = listOf("com.android.settings:id/action_bar", "com.android.settings:id/collapsing_app_bar", "com.android.settings:id/alertTitle")
 
 class BlockerService : AccessibilityService() {
     private val h = Handler(Looper.getMainLooper())
-    private val dnsLoop = object : Runnable {
+    private val worker = Executors.newSingleThreadExecutor()
+
+    // Once a minute: re-apply the DNS filter, then check the budget nudge and the nightly receipt off the main thread.
+    private val minuteLoop = object : Runnable {
         override fun run() {
             applyDns(this@BlockerService)
+            worker.execute { checkAlerts() }
             h.postDelayed(this, 60_000)
         }
     }
@@ -75,10 +83,8 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        h.post(dnsLoop)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_COOLDOWN, "Unlock cooldown", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_OPEN, "Unlock window", NotificationManager.IMPORTANCE_HIGH))
+        Notify.ensureChannels(this)
+        h.post(minuteLoop)
         prefs().registerOnSharedPreferenceChangeListener(prefListener)
         val timeFilter = IntentFilter(Intent.ACTION_TIME_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(timeReceiver, timeFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -87,68 +93,89 @@ class BlockerService : AccessibilityService() {
         requestTileUpdate(this)
     }
 
-    /** Cooldown: ongoing progress notification, refreshed every second. Open: one alert that expires with the window. */
+    /** Cooldown: ongoing notification refreshed every second. Open: one alert that expires with the window. */
     private fun updateUnlockNotes(): Boolean {
-        val nm = getSystemService(NotificationManager::class.java)
         val u = unlock()
-        val tap = PendingIntent.getActivity(
-            this, 0, Intent(this, CooldownActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         return when (u.phase) {
             Phase.WAITING -> {
                 openPosted = false
-                nm.cancel(ID_OPEN)
-                nm.notify(ID_COOLDOWN, Notification.Builder(this, CH_COOLDOWN)
-                    .setSmallIcon(R.drawable.ic_stat_lock).setColor(ACCENT)
-                    .setContentTitle("Cooldown running")
-                    .setContentText("Unlock window opens in ${formatTime(u.msLeft)}")
-                    .setProgress((WAIT_MS / 1000).toInt(), ((WAIT_MS - u.msLeft) / 1000).toInt(), false)
-                    .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-                    .setCategory(Notification.CATEGORY_PROGRESS)
-                    .setContentIntent(tap).build())
+                Notify.cancel(this, Notify.ID_OPEN)
+                Notify.cooldown(this, u.msLeft)
                 true
             }
             Phase.OPEN -> {
-                nm.cancel(ID_COOLDOWN)
+                Notify.cancel(this, Notify.ID_COOLDOWN)
                 if (!openPosted) {
                     openPosted = true
-                    nm.notify(ID_OPEN, Notification.Builder(this, CH_OPEN)
-                        .setSmallIcon(R.drawable.ic_stat_lock).setColor(ACCENT)
-                        .setContentTitle("Unlock window open")
-                        .setContentText("Lists and Settings are open for ${(u.msLeft / 60_000) + 1} min.")
-                        .setTimeoutAfter(u.msLeft).setAutoCancel(true).setContentIntent(tap).build())
+                    Notify.open(this, u.msLeft)
                 }
                 false
             }
             Phase.LOCKED -> {
-                nm.cancel(ID_COOLDOWN); nm.cancel(ID_OPEN); openPosted = false
+                Notify.cancel(this, Notify.ID_COOLDOWN)
+                Notify.cancel(this, Notify.ID_OPEN)
+                openPosted = false
                 false
             }
         }
     }
 
+    /** Budget nudge at 80% and 95% (once each per day), and the receipt once a night after [RECEIPT_HOUR]:00. */
+    private fun checkAlerts() {
+        if (!hasUsageAccess()) return
+        val p = prefs()
+        val today = dayKey()
+        val budget = budgetMin()
+        if (alertOn(KEY_ALERT_NUDGE)) {
+            val (used, top) = minutesToday()
+            val level = nudgeLevel(used, budget)
+            val sent = if (p.getInt(KEY_NUDGE_DAY, 0) == today) p.getInt(KEY_NUDGE_LEVEL, 0) else 0
+            if (level > sent) {
+                p.edit().putInt(KEY_NUDGE_DAY, today).putInt(KEY_NUDGE_LEVEL, level).apply()
+                Notify.nudge(this, used, budget, top)
+            }
+        }
+        if (alertOn(KEY_ALERT_RECEIPT) && Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= RECEIPT_HOUR &&
+            p.getInt(KEY_RECEIPT_DAY, 0) != today
+        ) {
+            p.edit().putInt(KEY_RECEIPT_DAY, today).apply()
+            val r = usageReport()
+            Notify.receipt(this, r.totalToday, r.yesterday, r.apps.firstOrNull(), budget)
+        }
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         hideOverlay()
-        h.removeCallbacks(dnsLoop)
+        h.removeCallbacks(minuteLoop)
         h.removeCallbacks(unlockTick)
         prefs().unregisterOnSharedPreferenceChangeListener(prefListener)
         try { unregisterReceiver(timeReceiver) } catch (_: IllegalArgumentException) {}
         return false
     }
 
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
+    }
+
     override fun onInterrupt() {}
+
+    private val categories = HashMap<String, Int>()
+
+    /** On the block list, or a game / social / video / news app while a focus session runs. */
+    private fun sealed(pkg: String): Boolean =
+        pkg in prefs().strings(KEY_APPS) ||
+            (focusLeft() > 0 && isDistracting(categories.getOrPut(pkg) { appCategory(pkg) }))
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
-        val p = prefs()
         when {
             pkg == packageName -> return
-            pkg in p.strings(KEY_APPS) -> block("${label(pkg)} is on your block list.")
+            sealed(pkg) -> block(label(pkg), pkg, "Is this what you opened your phone for?", countsAsAttempt = true)
             pkg == CHROME -> {
                 val url = rootInActiveWindow?.findAccessibilityNodeInfosByViewId(CHROME_URL_BAR)
                     ?.firstOrNull()?.text?.toString() ?: return
-                if (isBlockedUrl(url, p.strings(KEY_DOMAINS))) block("This site is on your block list.")
+                if (isBlockedUrl(url, prefs().strings(KEY_DOMAINS))) block("This site", CHROME, "This site is on your block list.", countsAsAttempt = true)
             }
             pkg == SETTINGS && unlock().phase != Phase.OPEN -> {
                 val root = rootInActiveWindow ?: return
@@ -160,43 +187,78 @@ class BlockerService : AccessibilityService() {
                 // Title == app name is Blocker's own accessibility page (the on/off toggle).
                 if (isBlockedSettingsTitle(title, name) || (title.contains("App info", ignoreCase = true) &&
                         StringBuilder().also { collectText(root, it) }.contains(name, ignoreCase = true))
-                ) block("Locked. Request unlock in Blocker to open this page.")
+                ) block("Settings", SETTINGS, "This page is locked. Request an unlock in Blocker first.", countsAsAttempt = false)
             }
         }
     }
 
     private var lastBlock = 0L
 
-    private var overlay: View? = null
-
-    // Go Home first, then cover the screen with the Blocked notice. Starting an activity from the
+    // Go Home first, then cover the screen with the block notice. Starting an activity from the
     // background is silently dropped on HyperOS/MIUI; a global action plus an accessibility overlay needs no permission.
-    private fun block(reason: String) {
+    private fun block(title: String, pkg: String, voice: String, countsAsAttempt: Boolean) {
         val now = System.currentTimeMillis()
         if (now - lastBlock < 1000) return
         lastBlock = now
         performGlobalAction(GLOBAL_ACTION_HOME)
-        val v = overlay ?: blockedView(this) { hideOverlay() }.also {
-            getSystemService(WindowManager::class.java).addView(it, WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.OPAQUE,
-            ))
-            overlay = it
+        val attempts = if (countsAsAttempt) recordAttempt() else attemptsToday()
+        showOverlay(BlockInfo(title, appIcon(pkg), voice, attempts))
+        if (countsAsAttempt && alertOn(KEY_ALERT_SEALED)) Notify.sealed(this, title, attempts, focusLeft())
+    }
+
+    // ---- overlay ----
+
+    private var overlay: ComposeView? = null
+    private var overlayOwner: OverlayOwner? = null
+    private var blockInfo by mutableStateOf<BlockInfo?>(null)
+
+    private fun showOverlay(info: BlockInfo) {
+        blockInfo = info
+        if (overlay != null) return
+        val owner = OverlayOwner().also { it.start() }
+        val v = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                SealTheme {
+                    // key: each new block replays the stamp animation.
+                    blockInfo?.let { key(it) { BlockScreen(it) { hideOverlay() } } }
+                }
+            }
         }
-        (v.tag as TextView).text = reason
+        getSystemService(WindowManager::class.java).addView(v, WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.OPAQUE,
+        ))
+        overlay = v
+        overlayOwner = owner
     }
 
     private fun hideOverlay() {
         overlay?.let { getSystemService(WindowManager::class.java).removeView(it) }
+        overlayOwner?.stop()
         overlay = null
+        overlayOwner = null
+        blockInfo = null
+    }
+}
+
+/** Minimal lifecycle + saved-state owner so a ComposeView can live in a service-owned window. */
+private class OverlayOwner : SavedStateRegistryOwner {
+    private val registry = LifecycleRegistry(this)
+    private val saved = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry get() = saved.savedStateRegistry
+
+    fun start() {
+        saved.performRestore(null)
+        registry.currentState = Lifecycle.State.RESUMED
     }
 
-    private fun label(pkg: String) = try {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: Exception) {
-        pkg
+    fun stop() {
+        registry.currentState = Lifecycle.State.DESTROYED
     }
 }
 

@@ -1,0 +1,251 @@
+package com.example.blocker
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.example.blocker.ui.Cobalt
+import com.example.blocker.ui.Ink
+import com.example.blocker.ui.Lime
+import com.example.blocker.ui.Paper
+import com.example.blocker.ui.Receipt
+import com.example.blocker.ui.Vermilion
+import kotlin.math.abs
+
+/** The three alerts a person can switch on or off (ALERTS tab). */
+enum class Alert(val key: String) { NUDGE(KEY_ALERT_NUDGE), SEALED(KEY_ALERT_SEALED), RECEIPT(KEY_ALERT_RECEIPT) }
+
+/** One notification's copy and colours. Drives both the in-app preview card and the real RemoteViews notification. */
+data class NotifSpec(
+    val caption: String,
+    val badge: String,
+    val badgeFill: Color,
+    val badgeText: Color,
+    val title: String,
+    val body: String,
+    val meter: Float,
+    val meterLabel: String,
+    val primary: String,
+    val secondary: String,
+)
+
+private fun prose(min: Int) = fmtMinutes(min).lowercase()
+
+fun nudgeSpec(used: Int, budget: Int, top: AppUsage?): NotifSpec {
+    val pct = if (budget > 0) used * 100 / budget else 0
+    val left = budget - used
+    return NotifSpec(
+        caption = "THE NUDGE · AT 80% AND 95% OF BUDGET",
+        badge = "$pct%", badgeFill = Lime, badgeText = Ink,
+        title = if (left > 0) "${prose(left)} left in today's budget" else "Today's budget is spent",
+        body = top?.let { "${it.label} has eaten ${prose(it.minutes)}. Seal it before it takes the rest." }
+            ?: "Seal something before it takes the rest.",
+        meter = if (budget > 0) used.toFloat() / budget else 0f,
+        meterLabel = "$used / $budget MIN",
+        primary = top?.let { "SEAL ${it.label.uppercase()}" } ?: "OPEN BLOCKER",
+        secondary = "NOT NOW",
+    )
+}
+
+fun sealedSpec(app: String, attempts: Int, focusMs: Long): NotifSpec = NotifSpec(
+    caption = "THE BOUNCER · SEALED APP OPENED",
+    badge = "×$attempts", badgeFill = Vermilion, badgeText = Ink,
+    title = "$app stayed sealed",
+    body = "$attempts ${if (attempts == 1) "attempt" else "attempts"} today. " +
+        if (focusMs > 0) "Focus session ends in ${focusMs / 60_000 + 1} min." else "It opens only during an unlock window.",
+    meter = if (focusMs > 0) 1f - focusMs.toFloat() / FOCUS_MS else (attempts / 10f).coerceAtMost(1f),
+    meterLabel = if (focusMs > 0) "FOCUS · ${focusMs / 60_000 + 1} MIN LEFT" else "$attempts OF 10 ATTEMPTS",
+    primary = "OPEN LEDGER", secondary = "OK",
+)
+
+fun receiptSpec(total: Int, yesterday: Int, top: AppUsage?, budget: Int): NotifSpec {
+    val change = if (yesterday > 0) (total - yesterday) * 100 / yesterday else null
+    return NotifSpec(
+        caption = "THE RECEIPT · EVERY NIGHT ${RECEIPT_HOUR}:00",
+        badge = "${total / 60}H${(total % 60).toString().padStart(2, '0')}", badgeFill = Cobalt, badgeText = Paper,
+        title = "Today's receipt is in",
+        body = (change?.let { "${abs(it)}% ${if (it <= 0) "less" else "more"} than yesterday. " } ?: "") +
+            (top?.let { "Top spender: ${it.label}, ${prose(it.minutes)}." } ?: "No apps used yet."),
+        meter = if (budget > 0) total.toFloat() / budget else 0f,
+        meterLabel = "$total / $budget MIN",
+        primary = "VIEW LEDGER", secondary = "OK",
+    )
+}
+
+fun cooldownSpec(msLeft: Long): NotifSpec = NotifSpec(
+    caption = "COOLDOWN",
+    badge = formatTime(msLeft), badgeFill = Receipt, badgeText = Ink,
+    title = "Cooldown running",
+    body = "Lists and Settings open in ${formatTime(msLeft)}, then stay open for ${durationLabel(OPEN_MS)}.",
+    meter = 1f - msLeft.toFloat() / WAIT_MS,
+    meterLabel = "COOLDOWN · ${formatTime(msLeft)} LEFT",
+    primary = "VIEW", secondary = "LOCK AGAIN",
+)
+
+fun openSpec(msLeft: Long): NotifSpec = NotifSpec(
+    caption = "UNLOCK WINDOW",
+    badge = "OPEN", badgeFill = Vermilion, badgeText = Ink,
+    title = "Unlock window open",
+    body = "Lists and Settings are open. They lock again in ${formatTime(msLeft)}.",
+    meter = msLeft.toFloat() / OPEN_MS,
+    meterLabel = "${formatTime(msLeft)} LEFT",
+    primary = "VIEW", secondary = "LOCK NOW",
+)
+
+const val EXTRA_TAB = "tab"
+const val TAB_TODAY = 0
+const val TAB_LEDGER = 1
+const val TAB_SEALS = 2
+
+/**
+ * Real notifications: custom RemoteViews (res/layout/notif_collapsed.xml + notif_expanded.xml) inside the
+ * system DecoratedCustomViewStyle, so the system header, dark mode and accessibility stay intact.
+ */
+object Notify {
+    const val ID_COOLDOWN = 1
+    const val ID_OPEN = 2
+    const val ID_NUDGE = 1001
+    const val ID_SEALED = 1002
+    const val ID_RECEIPT = 1003
+
+    private const val CH_NUDGE = "nudges"
+    private const val CH_SEALED = "seal_alerts"
+    private const val CH_RECEIPT = "receipts"
+    private const val CH_COOLDOWN = "cooldown"
+    private const val CH_OPEN = "window"
+
+    fun ensureChannels(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        listOf(
+            NotificationChannel(CH_NUDGE, "Nudges", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "At 80% and 95% of your daily budget" },
+            NotificationChannel(CH_SEALED, "Seal alerts", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When a sealed app is opened" },
+            NotificationChannel(CH_RECEIPT, "Daily receipt", NotificationManager.IMPORTANCE_LOW).apply { description = "Your day, itemised" },
+            NotificationChannel(CH_COOLDOWN, "Unlock cooldown", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CH_OPEN, "Unlock window", NotificationManager.IMPORTANCE_HIGH),
+        ).forEach(nm::createNotificationChannel)
+    }
+
+    fun nudge(c: Context, used: Int, budget: Int, top: AppUsage?) {
+        val sealTop = top != null && top.pkg !in c.prefs().strings(KEY_APPS)
+        val spec = nudgeSpec(used, budget, top.takeIf { sealTop })
+        val primary = if (sealTop) action(c, NotifActionReceiver.SEAL, ID_NUDGE, top!!.pkg) else openApp(c, TAB_TODAY, 11)
+        post(c, ID_NUDGE, CH_NUDGE, spec, R.drawable.bg_badge_lime, primary, action(c, NotifActionReceiver.DISMISS, ID_NUDGE), openApp(c, TAB_TODAY, 10))
+    }
+
+    fun sealed(c: Context, app: String, attempts: Int, focusMs: Long) =
+        post(c, ID_SEALED, CH_SEALED, sealedSpec(app, attempts, focusMs), R.drawable.bg_badge_vermilion,
+            openApp(c, TAB_LEDGER, 21), action(c, NotifActionReceiver.DISMISS, ID_SEALED), openApp(c, TAB_SEALS, 20))
+
+    fun receipt(c: Context, total: Int, yesterday: Int, top: AppUsage?, budget: Int) =
+        post(c, ID_RECEIPT, CH_RECEIPT, receiptSpec(total, yesterday, top, budget), R.drawable.bg_badge_cobalt,
+            openApp(c, TAB_LEDGER, 31), action(c, NotifActionReceiver.DISMISS, ID_RECEIPT), openApp(c, TAB_TODAY, 30))
+
+    fun cooldown(c: Context, msLeft: Long) = post(
+        c, ID_COOLDOWN, CH_COOLDOWN, cooldownSpec(msLeft), R.drawable.bg_badge_receipt,
+        openCooldown(c), action(c, NotifActionReceiver.RELOCK, ID_COOLDOWN), openCooldown(c), ongoing = true,
+    )
+
+    fun open(c: Context, msLeft: Long) = post(
+        c, ID_OPEN, CH_OPEN, openSpec(msLeft), R.drawable.bg_badge_vermilion,
+        openCooldown(c), action(c, NotifActionReceiver.RELOCK, ID_OPEN), openCooldown(c), timeout = msLeft,
+    )
+
+    /** Preview from the ALERTS tab: the real layout with the current numbers. */
+    fun test(c: Context, alert: Alert, spec: NotifSpec) {
+        val (id, ch, bg) = when (alert) {
+            Alert.NUDGE -> Triple(ID_NUDGE, CH_NUDGE, R.drawable.bg_badge_lime)
+            Alert.SEALED -> Triple(ID_SEALED, CH_SEALED, R.drawable.bg_badge_vermilion)
+            Alert.RECEIPT -> Triple(ID_RECEIPT, CH_RECEIPT, R.drawable.bg_badge_cobalt)
+        }
+        post(c, id, ch, spec, bg, openApp(c, TAB_TODAY, 40 + alert.ordinal), action(c, NotifActionReceiver.DISMISS, id), openApp(c, TAB_TODAY, 50 + alert.ordinal))
+    }
+
+    fun cancel(c: Context, id: Int) = c.getSystemService(NotificationManager::class.java).cancel(id)
+
+    @SuppressLint("MissingPermission") // POST_NOTIFICATIONS is requested in MainActivity
+    private fun post(
+        c: Context, id: Int, channel: String, spec: NotifSpec, badgeBg: Int,
+        primary: PendingIntent, secondary: PendingIntent, tap: PendingIntent,
+        ongoing: Boolean = false, timeout: Long = 0,
+    ) {
+        ensureChannels(c)
+        fun bind(v: RemoteViews) {
+            v.setTextViewText(R.id.badge, spec.badge)
+            v.setInt(R.id.badge, "setBackgroundResource", badgeBg)
+            v.setTextColor(R.id.badge, spec.badgeText.toArgb())
+            v.setTextViewText(R.id.title, spec.title)
+            v.setTextViewText(R.id.body, spec.body)
+        }
+        val collapsed = RemoteViews(c.packageName, R.layout.notif_collapsed).also(::bind)
+        val expanded = RemoteViews(c.packageName, R.layout.notif_expanded).also { v ->
+            bind(v)
+            v.setTextViewText(R.id.meter_label, spec.meterLabel)
+            v.setProgressBar(R.id.meter, 100, (spec.meter.coerceIn(0f, 1f) * 100).toInt(), false)
+            v.setTextViewText(R.id.action_primary, spec.primary)
+            v.setTextViewText(R.id.action_secondary, spec.secondary)
+            v.setOnClickPendingIntent(R.id.action_primary, primary)
+            v.setOnClickPendingIntent(R.id.action_secondary, secondary)
+        }
+        val n = Notification.Builder(c, channel)
+            .setSmallIcon(R.drawable.ic_stat_lock)
+            .setColor(spec.badgeFill.toArgb())
+            .setContentTitle(spec.title) // fallback + accessibility
+            .setContentText(spec.body)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
+            .setContentIntent(tap)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(!ongoing)
+            .apply { if (timeout > 0) setTimeoutAfter(timeout) }
+            .build()
+        c.getSystemService(NotificationManager::class.java).notify(id, n)
+    }
+
+    private fun openApp(c: Context, tab: Int, code: Int): PendingIntent = PendingIntent.getActivity(
+        c, code,
+        Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_TAB, tab),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun openCooldown(c: Context): PendingIntent = PendingIntent.getActivity(
+        c, 60, Intent(c, CooldownActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun action(c: Context, what: String, id: Int, pkg: String? = null): PendingIntent = PendingIntent.getBroadcast(
+        c, what.hashCode() * 31 + id,
+        Intent(c, NotifActionReceiver::class.java).setAction(what).putExtra("id", id).putExtra("pkg", pkg),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+}
+
+/** Buttons on the notifications: seal an app, end the unlock early, or dismiss. */
+class NotifActionReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        when (i.action) {
+            SEAL -> i.getStringExtra("pkg")?.let { c.prefs().put(KEY_APPS, c.prefs().strings(KEY_APPS) + it) }
+            RELOCK -> {
+                c.clearUnlock()
+                Notify.cancel(c, Notify.ID_COOLDOWN)
+                Notify.cancel(c, Notify.ID_OPEN)
+            }
+        }
+        Notify.cancel(c, i.getIntExtra("id", 0))
+    }
+
+    companion object {
+        const val SEAL = "com.example.blocker.SEAL"
+        const val RELOCK = "com.example.blocker.RELOCK"
+        const val DISMISS = "com.example.blocker.DISMISS"
+    }
+}

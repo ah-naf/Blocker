@@ -58,4 +58,31 @@ class LogicTest {
         assertFalse(isBlockedSettingsTitle("Screen timeout", "Blocker"))
         assertFalse(isBlockedSettingsTitle("App info", "Blocker"))
     }
+
+    @Test fun minutesFormatting() {
+        assertEquals("0M", fmtMinutes(0))
+        assertEquals("42M", fmtMinutes(42))
+        assertEquals("1H 00M", fmtMinutes(60))
+        assertEquals("4H 44M", fmtMinutes(284))
+        assertEquals("01:59:07", formatHms(7_147_000))
+    }
+
+    @Test fun focusTiming() {
+        val s = 5_000_000L
+        assertEquals(0L, focusLeft(s, 0))
+        assertEquals(FOCUS_MS, focusLeft(s, s))
+        assertEquals(1L, focusLeft(s + FOCUS_MS - 1, s))
+        assertEquals(0L, focusLeft(s + FOCUS_MS, s))
+        assertEquals(0L, focusLeft(s - 1, s)) // clock went backwards
+        assertEquals(0L, focusLeft(s + 1000, s, nowBoot = 2, startBoot = 1)) // rebooted
+    }
+
+    @Test fun nudgeThresholds() {
+        assertEquals(0, nudgeLevel(143, 180))
+        assertEquals(80, nudgeLevel(144, 180))
+        assertEquals(80, nudgeLevel(170, 180))
+        assertEquals(95, nudgeLevel(171, 180))
+        assertEquals(95, nudgeLevel(500, 180))
+        assertEquals(0, nudgeLevel(100, 0))
+    }
 }

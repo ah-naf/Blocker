@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FFF1EADB</color>
+    <color name="receipt">#FFFFFCF2</color>
+    <color name="ink">#FF16130F</color>
+    <color name="vermilion">#FFFF4A1C</color>
+    <color name="lime">#FFD2F23C</color>
+    <color name="cobalt">#FF2D3BFF</color>
+</resources>

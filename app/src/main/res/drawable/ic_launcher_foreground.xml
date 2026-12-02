@@ -4,15 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- shackle -->
+    <!-- ink ring -->
     <path
-        android:pathData="M42,54 V45 A12,12 0 0 1 66,45 V54"
-        android:strokeColor="#F3F0E8"
-        android:strokeWidth="6"
-        android:strokeLineCap="round" />
-    <!-- body with keyhole cut out -->
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-27,0a27,27 0 1,1 54,0a27,27 0 1,1 -54,0"
+        android:strokeColor="#FF16130F"
+        android:strokeWidth="5" />
+    <!-- skewed vermilion stamp bar -->
     <path
-        android:fillColor="#F26A2E"
-        android:fillType="evenOdd"
-        android:pathData="M35,57 A5,5 0 0 1 40,52 H68 A5,5 0 0 1 73,57 V75 A5,5 0 0 1 68,80 H40 A5,5 0 0 1 35,75 Z M54,60 A3.5,3.5 0 1 0 54.01,60 Z M52.5,63 H55.5 V71 H52.5 Z" />
+        android:fillColor="#FFFF4A1C"
+        android:pathData="M27,45L82,38L84,63L29,70Z"
+        android:strokeColor="#FF16130F"
+        android:strokeWidth="4"
+        android:strokeLineJoin="miter" />
 </vector>

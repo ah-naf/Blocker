@@ -123,3 +123,102 @@ fun applyDns(c: Context): Boolean = try {
 } catch (e: SecurityException) {
     false
 }
+
+// ---- Budget, focus session, alerts ----
+
+const val KEY_BUDGET = "budgetMin"
+const val KEY_ALERT_NUDGE = "alertNudge"
+const val KEY_ALERT_SEALED = "alertSealed"
+const val KEY_ALERT_RECEIPT = "alertReceipt"
+const val KEY_FOCUS_ELAPSED = "focusElapsed"
+const val KEY_FOCUS_BOOT = "focusBoot"
+const val KEY_ATTEMPT_DAY = "attemptDay"
+const val KEY_ATTEMPTS = "attempts"
+const val KEY_NUDGE_DAY = "nudgeDay"
+const val KEY_NUDGE_LEVEL = "nudgeLevel"
+const val KEY_RECEIPT_DAY = "receiptDay"
+
+const val DEFAULT_BUDGET_MIN = 180
+val BUDGET_CHOICES = listOf(60, 120, 180, 240, 300)
+const val FOCUS_MS = 25 * 60_000L
+const val RECEIPT_HOUR = 22
+
+/** "1H 36M" / "42M", as on a till receipt. */
+fun fmtMinutes(minutes: Int): String =
+    if (minutes >= 60) "${minutes / 60}H ${(minutes % 60).toString().padStart(2, '0')}M" else "${minutes}M"
+
+/** "01:59:07" */
+fun formatHms(ms: Long): String {
+    val s = ms.coerceAtLeast(0L) / 1000
+    return "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
+}
+
+/** Milliseconds left in a focus session started at [startElapsed]; 0 when none is running. Same clock rules as [unlockState]. */
+fun focusLeft(nowElapsed: Long, startElapsed: Long, nowBoot: Int = 0, startBoot: Int = 0): Long {
+    if (startElapsed <= 0 || nowElapsed < startElapsed || nowBoot != startBoot) return 0
+    return (FOCUS_MS - (nowElapsed - startElapsed)).coerceAtLeast(0)
+}
+
+/** Highest nudge threshold reached: 0, 80 or 95 (percent of the daily budget). */
+fun nudgeLevel(usedMin: Int, budgetMin: Int): Int {
+    if (budgetMin <= 0) return 0
+    val pct = usedMin * 100 / budgetMin
+    return when {
+        pct >= 95 -> 95
+        pct >= 80 -> 80
+        else -> 0
+    }
+}
+
+/** Day key like 2026336 (year * 1000 + day of year), for "once per day" bookkeeping. */
+fun dayKey(millis: Long = System.currentTimeMillis()): Int {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+    return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
+fun Context.budgetMin(): Int = prefs().getInt(KEY_BUDGET, DEFAULT_BUDGET_MIN)
+fun Context.alertOn(key: String): Boolean = prefs().getBoolean(key, key != KEY_ALERT_RECEIPT)
+
+fun Context.focusLeft(): Long = focusLeft(
+    SystemClock.elapsedRealtime(),
+    prefs().getLong(KEY_FOCUS_ELAPSED, 0),
+    bootCount(),
+    prefs().getInt(KEY_FOCUS_BOOT, -2),
+)
+
+fun Context.startFocus() {
+    prefs().edit()
+        .putLong(KEY_FOCUS_ELAPSED, maxOf(1L, SystemClock.elapsedRealtime()))
+        .putInt(KEY_FOCUS_BOOT, bootCount())
+        .apply()
+}
+
+fun Context.endFocus() {
+    prefs().edit().remove(KEY_FOCUS_ELAPSED).remove(KEY_FOCUS_BOOT).apply()
+}
+
+/** Counts one blocked open for today and returns today's total. */
+fun Context.recordAttempt(): Int {
+    val p = prefs()
+    val today = dayKey()
+    val n = (if (p.getInt(KEY_ATTEMPT_DAY, 0) == today) p.getInt(KEY_ATTEMPTS, 0) else 0) + 1
+    p.edit().putInt(KEY_ATTEMPT_DAY, today).putInt(KEY_ATTEMPTS, n).apply()
+    return n
+}
+
+fun Context.attemptsToday(): Int =
+    if (prefs().getInt(KEY_ATTEMPT_DAY, 0) == dayKey()) prefs().getInt(KEY_ATTEMPTS, 0) else 0
+
+/** Categories a focus session seals on top of the block list. */
+fun isDistracting(category: Int): Boolean = category in setOf(
+    android.content.pm.ApplicationInfo.CATEGORY_GAME,
+    android.content.pm.ApplicationInfo.CATEGORY_SOCIAL,
+    android.content.pm.ApplicationInfo.CATEGORY_VIDEO,
+    android.content.pm.ApplicationInfo.CATEGORY_NEWS,
+)
+
+fun Context.appCategory(pkg: String): Int = try {
+    packageManager.getApplicationInfo(pkg, 0).category
+} catch (e: Exception) {
+    -1
+}
