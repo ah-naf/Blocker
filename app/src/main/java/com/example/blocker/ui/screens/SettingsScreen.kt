@@ -140,7 +140,7 @@ fun SettingsScreen(model: AppModel, onReplayTutorial: () -> Unit) {
                 Label("LENGTH")
                 Chips(FOCUS_CHOICES, model.focusLength, ::durationLabel) { model.setTiming(KEY_FOCUS_MS, it) }
                 Spacer(Modifier.height(10.dp))
-                Hint("Focus mode blocks every game, social, video and news app, plus your own list.")
+                Hint("Focus mode blocks your block list plus ${model.installed.count(model::blockedByFocus)} game, social, video and news apps. See and change which on the Today tab.")
             }
         }
 

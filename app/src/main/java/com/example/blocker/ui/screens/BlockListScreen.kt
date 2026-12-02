@@ -34,7 +34,6 @@ import com.example.blocker.categoryName
 import com.example.blocker.durationLabel
 import com.example.blocker.fmtMinutes
 import com.example.blocker.formatTime
-import com.example.blocker.isDistracting
 import com.example.blocker.ui.AppIcon
 import com.example.blocker.ui.BrutalButton
 import com.example.blocker.ui.BrutalChip
@@ -105,7 +104,7 @@ fun BlockListScreen(model: AppModel) {
         }
         items(apps, key = { it.pkg }) { app ->
             val listed = app.pkg in model.blocked
-            val byFocus = focus && !listed && isDistracting(app.category)
+            val byFocus = focus && model.blockedByFocus(app)
             val blocked = listed || byFocus
             val used = usageByPkg[app.pkg]
             Row(

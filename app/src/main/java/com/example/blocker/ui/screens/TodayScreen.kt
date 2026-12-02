@@ -3,6 +3,15 @@ package com.example.blocker.ui.screens
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
+import com.example.blocker.ui.StampToggle
+import com.example.blocker.ui.AppIcon
+import com.example.blocker.categoryName
+import com.example.blocker.InstalledApp
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -209,6 +218,8 @@ private fun ReceiptCard(model: AppModel) {
 @Composable
 private fun FocusCard(model: AppModel) {
     val active = model.focusMs > 0
+    var showApps by rememberSaveable { mutableStateOf(false) }
+    val count = model.focusApps.size
     Column(Modifier.fillMaxWidth().brutal(Cobalt, shadow = 6.dp).padding(18.dp)) {
         Text("FOCUS MODE", style = SealType.Label, color = Lime)
         Spacer(Modifier.height(6.dp))
@@ -219,10 +230,21 @@ private fun FocusCard(model: AppModel) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "Blocks every game, social, video and news app for ${durationLabel(model.focusLength)}, on top of your list.",
+            "Blocks $count ${if (count == 1) "app" else "apps"} for ${durationLabel(model.focusLength)}: your block list, plus games, social, video and news apps.",
             style = SealType.Voice.copy(fontSize = 18.sp, lineHeight = 24.sp),
             color = Paper,
         )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (showApps) "HIDE THE APPS  ▴" else "SEE WHICH APPS  ▾",
+            style = SealType.Label.copy(fontSize = 12.sp),
+            color = Lime,
+            modifier = Modifier.clickable { showApps = !showApps }.padding(vertical = 6.dp),
+        )
+        if (showApps) {
+            Spacer(Modifier.height(8.dp))
+            FocusAppList(model)
+        }
         Spacer(Modifier.height(18.dp))
         BrutalButton(
             text = if (active) "END FOCUS MODE" else "START FOCUS MODE  →",
@@ -231,6 +253,47 @@ private fun FocusCard(model: AppModel) {
         )
         if (active) {
             Text("Ending early needs an unlock.", style = SealType.Body.copy(fontSize = 11.sp), color = Paper.copy(alpha = 0.8f))
+        }
+    }
+}
+
+/** What focus mode blocks, in two groups. Distracting apps get a stamp so Chrome or WhatsApp can stay allowed. */
+@Composable
+private fun FocusAppList(model: AppModel) {
+    val listed = model.installed.filter { it.pkg in model.blocked }
+    val distracting = model.distracting.filter { it.pkg !in model.blocked }
+    Column(Modifier.fillMaxWidth().background(Receipt).border(2.5.dp, Ink).padding(12.dp)) {
+        SectionLabel("YOUR BLOCK LIST · ${listed.size}")
+        Spacer(Modifier.height(6.dp))
+        if (listed.isEmpty()) Text("Nothing yet. Add apps in the Block tab.", style = SealType.Body.copy(fontSize = 12.sp))
+        listed.forEach { app -> FocusRow(model, app, category = "ALWAYS BLOCKED", toggle = null) }
+
+        Spacer(Modifier.height(14.dp))
+        SectionLabel("GAMES, SOCIAL, VIDEO, NEWS · ${distracting.size}")
+        Text(
+            "Apps say which category they're in, so a few surprises (like a browser) can land here. Tap a stamp to keep one allowed.",
+            style = SealType.Body.copy(fontSize = 11.sp, lineHeight = 15.sp),
+            color = Ink.copy(alpha = 0.7f),
+        )
+        Spacer(Modifier.height(6.dp))
+        if (distracting.isEmpty()) Text("None installed.", style = SealType.Body.copy(fontSize = 12.sp))
+        distracting.forEach { app ->
+            FocusRow(model, app, categoryName(app.category), toggle = { model.toggleFocusAllow(app.pkg) })
+        }
+    }
+}
+
+@Composable
+private fun FocusRow(model: AppModel, app: InstalledApp, category: String, toggle: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        AppIcon(model.icon(app.pkg), app.label, size = 32.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(app.label.uppercase(), style = SealType.Title.copy(fontSize = 14.sp), maxLines = 1)
+            Text(category, style = SealType.Label.copy(fontSize = 9.sp), color = Ink.copy(alpha = 0.6f))
+        }
+        if (toggle != null) {
+            val blocked = app.pkg !in model.focusAllowed
+            StampToggle(blocked, toggle, onLabel = "BLOCKED", offLabel = "ALLOWED")
         }
     }
 }

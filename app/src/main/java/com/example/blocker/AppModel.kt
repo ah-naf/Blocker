@@ -80,6 +80,7 @@ class AppModel(private val c: Context) {
 
     var blocked by mutableStateOf(c.prefs().strings(KEY_APPS)); private set
     var domains by mutableStateOf(c.prefs().strings(KEY_DOMAINS)); private set
+    var focusAllowed by mutableStateOf(c.prefs().strings(KEY_FOCUS_ALLOW)); private set
     var budget by mutableIntStateOf(c.budgetMin()); private set
     var alerts by mutableStateOf(Alert.entries.associateWith { c.alertOn(it.key) }); private set
     var unlock by mutableStateOf(c.unlock()); private set
@@ -96,6 +97,13 @@ class AppModel(private val c: Context) {
     var receiptHour by mutableIntStateOf(c.receiptHour()); private set
 
     val open get() = unlock.phase == Phase.OPEN
+
+    /** Installed games, social, video and news apps (by the category each app declares). */
+    val distracting: List<InstalledApp> get() = installed.filter { isDistracting(it.category) }
+
+    /** Everything focus mode blocks: the block list, plus distracting apps not kept allowed. */
+    fun blockedByFocus(app: InstalledApp) = app.pkg !in blocked && isDistracting(app.category) && app.pkg !in focusAllowed
+    val focusApps: List<InstalledApp> get() = installed.filter { it.pkg in blocked || blockedByFocus(it) }
 
     // Held in a field: SharedPreferences keeps only a weak reference to listeners.
     // Picks up writes from elsewhere, e.g. the nudge notification's "SEAL" button.
@@ -132,6 +140,7 @@ class AppModel(private val c: Context) {
         val p = c.prefs()
         blocked = p.strings(KEY_APPS)
         domains = p.strings(KEY_DOMAINS)
+        focusAllowed = p.strings(KEY_FOCUS_ALLOW)
         budget = c.budgetMin()
         alerts = Alert.entries.associateWith { c.alertOn(it.key) }
         onboarded = c.onboarded()
@@ -153,6 +162,13 @@ class AppModel(private val c: Context) {
     fun toggleApp(pkg: String) {
         if (pkg in blocked && !requireOpen()) return
         c.prefs().put(KEY_APPS, if (pkg in blocked) blocked - pkg else blocked + pkg)
+    }
+
+    /** Keep a distracting app allowed during focus mode, or block it again. Allowing one mid-session needs the unlock window. */
+    fun toggleFocusAllow(pkg: String) {
+        val allowing = pkg !in focusAllowed
+        if (allowing && focusMs > 0 && !requireOpen()) return
+        c.prefs().put(KEY_FOCUS_ALLOW, if (allowing) focusAllowed + pkg else focusAllowed - pkg)
     }
 
     fun addDomain(raw: String) {

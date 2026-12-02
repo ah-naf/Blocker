@@ -232,6 +232,8 @@ fun Context.appCategory(pkg: String): Int = try {
 // ---- Settings (SETTINGS tab). Defaults are the values the app shipped with. ----
 
 const val KEY_ONBOARDED = "onboarded"
+/** Game / social / video / news apps the person keeps allowed during focus mode (e.g. Chrome, WhatsApp). */
+const val KEY_FOCUS_ALLOW = "focusAllow"
 const val KEY_WAIT_MS = "waitMs"
 const val KEY_OPEN_MS = "openMs"
 const val KEY_FOCUS_MS = "focusMs"
