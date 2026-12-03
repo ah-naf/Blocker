@@ -115,7 +115,11 @@ fun maxChannel(argb: IntArray): Int {
 }
 
 /**
- * A FLAG_SECURE window (e.g. a browser's private tab) screenshots as pure black, text included.
- * [textBoxMax] holds [maxChannel] of each visible text node's pixels.
+ * A FLAG_SECURE window (e.g. a browser's private tab) screenshots as pure black, its toolbar included.
+ * [nativeMax]: [maxChannel] of each visible text node of the browser's own UI (resource id with ":id/");
+ * [otherMax]: of web-content text nodes. Needs the browser UI black too, so black web content alone
+ * (fullscreen or DRM video) never counts.
  */
-fun looksSecure(textBoxMax: List<Int>): Boolean = textBoxMax.size >= 2 && textBoxMax.all { it <= SECURE_BLACK_MAX }
+fun looksSecure(nativeMax: List<Int>, otherMax: List<Int>): Boolean =
+    nativeMax.isNotEmpty() && nativeMax.size + otherMax.size >= 2 &&
+        (nativeMax + otherMax).all { it <= SECURE_BLACK_MAX }

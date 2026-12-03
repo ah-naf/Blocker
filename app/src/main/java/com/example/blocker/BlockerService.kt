@@ -371,10 +371,13 @@ class BlockerService : AccessibilityService() {
         val boxes = ArrayList<Box>().also { collectImageBoxes(root, it) }
         val mask = readoutBox()
         // Browsers only: a private tab's window is FLAG_SECURE and screenshots black. Other apps (secret chats) are left alone.
-        val textBoxes = ArrayList<Box>()
+        val nativeText = ArrayList<Box>()
+        val webText = ArrayList<Box>()
         if (pkg in SCAN_BROWSERS) {
             val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-            collectTextBoxes(root, screen.width(), screen.height(), mask, textBoxes)
+            collectTextBoxes(root, screen.width(), screen.height(), mask, nativeText, webText)
+            // Browser UI first; web text only fills the remaining slots.
+            webText.subList(minOf(webText.size, MAX_TEXT_BOXES - nativeText.size), webText.size).clear()
         }
         running = true
         lastShot = now
@@ -388,7 +391,9 @@ class BlockerService : AccessibilityService() {
                     val screen = softwareCopy(shot, mask != null)
                     if (screen != null) try {
                         // Before the mask is painted black.
-                        if (textBoxes.isNotEmpty()) secure = looksSecure(textBoxes.mapNotNull { textMax(screen, it) })
+                        if (nativeText.isNotEmpty()) secure = looksSecure(
+                            nativeText.mapNotNull { textMax(screen, it) }, webText.mapNotNull { textMax(screen, it) },
+                        )
                         // Keep the debug readout out of the classification.
                         if (mask != null) Canvas(screen).drawRect(
                             mask.left.toFloat(), mask.top.toFloat(), mask.right.toFloat(), mask.bottom.toFloat(),
@@ -547,21 +552,22 @@ private fun collectImageBoxes(n: AccessibilityNodeInfo, out: MutableList<Box>) {
 }
 
 /**
- * Up to MAX_TEXT_BOXES visible nodes with text, clamped to the screen, at least MIN_TEXT_BOX_PX square.
- * Boxes touching [mask] (the debug readout, drawn over the app) are skipped.
+ * Visible nodes with text, clamped to the screen, at least MIN_TEXT_BOX_PX square, up to MAX_TEXT_BOXES each:
+ * the browser's own UI (resource id with ":id/", e.g. com.android.chrome:id/url_bar) into [native],
+ * web content into [web]. Boxes touching [mask] (the debug readout, drawn over the app) are skipped.
  */
-private fun collectTextBoxes(n: AccessibilityNodeInfo, w: Int, h: Int, mask: Box?, out: MutableList<Box>) {
-    if (out.size >= MAX_TEXT_BOXES) return
+private fun collectTextBoxes(
+    n: AccessibilityNodeInfo, w: Int, h: Int, mask: Box?, native: MutableList<Box>, web: MutableList<Box>,
+) {
+    if (native.size >= MAX_TEXT_BOXES) return
     if (n.isVisibleToUser && !n.text.isNullOrEmpty()) {
+        val out = if (n.viewIdResourceName?.contains(":id/") == true) native else web
         val r = Rect().also { n.getBoundsInScreen(it) }
         val b = Box(maxOf(r.left, 0), maxOf(r.top, 0), minOf(r.right, w), minOf(r.bottom, h))
         val clearOfMask = mask == null || b.right <= mask.left || b.left >= mask.right || b.bottom <= mask.top || b.top >= mask.bottom
-        if (b.width >= MIN_TEXT_BOX_PX && b.height >= MIN_TEXT_BOX_PX && clearOfMask) out.add(b)
+        if (out.size < MAX_TEXT_BOXES && b.width >= MIN_TEXT_BOX_PX && b.height >= MIN_TEXT_BOX_PX && clearOfMask) out.add(b)
     }
-    for (i in 0 until n.childCount) {
-        if (out.size >= MAX_TEXT_BOXES) return
-        n.getChild(i)?.let { collectTextBoxes(it, w, h, mask, out) }
-    }
+    for (i in 0 until n.childCount) n.getChild(i)?.let { collectTextBoxes(it, w, h, mask, native, web) }
 }
 
 /** maxChannel of [b]'s pixels in [screen], read a row at a time; null if [b] falls outside the bitmap. */

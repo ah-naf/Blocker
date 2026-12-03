@@ -109,10 +109,13 @@ class ImageScanTest {
         assertEquals(0, maxChannel(IntArray(0)))
     }
 
-    @Test fun secureNeedsTwoBlackTextBoxes() {
-        assertTrue(looksSecure(listOf(0, 3, 8)))
-        assertFalse(looksSecure(listOf(0, 9)))
-        assertFalse(looksSecure(listOf(0)))       // one box is not enough
-        assertFalse(looksSecure(emptyList()))
+    @Test fun secureNeedsBlackBrowserUiAndTwoBoxes() {
+        assertTrue(looksSecure(nativeMax = listOf(0), otherMax = listOf(3)))
+        assertTrue(looksSecure(nativeMax = listOf(0, 8), otherMax = emptyList()))
+        assertFalse(looksSecure(nativeMax = emptyList(), otherMax = listOf(0, 0, 0))) // no browser UI: fullscreen video
+        assertFalse(looksSecure(nativeMax = listOf(0), otherMax = emptyList()))       // one box is not enough
+        assertFalse(looksSecure(nativeMax = listOf(0), otherMax = listOf(9)))
+        assertFalse(looksSecure(nativeMax = listOf(9), otherMax = listOf(0)))
+        assertFalse(looksSecure(emptyList(), emptyList()))
     }
 }
