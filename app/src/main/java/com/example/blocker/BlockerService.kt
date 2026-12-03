@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
 import android.widget.TextView
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -255,7 +256,11 @@ class BlockerService : AccessibilityService() {
 
     private fun showReadout(text: String) {
         if (!BuildConfig.DEBUG) return
-        val v = readout ?: TextView(this).apply {
+        readout?.let { it.text = text; return }
+        TextView(this).apply {
+            // Its own content-change events must not look like a foreground change to the scan loop.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            this.text = text
             setTextColor(Color.WHITE)
             setBackgroundColor(0x99000000.toInt())
             typeface = Typeface.MONOSPACE
@@ -267,10 +272,13 @@ class BlockerService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply { gravity = Gravity.TOP or Gravity.END }
-            getSystemService(WindowManager::class.java).addView(this, lp)
-            readout = this
+            try {
+                getSystemService(WindowManager::class.java).addView(this, lp)
+                readout = this
+            } catch (ex: Exception) {
+                Log.w("ImageScan", "readout failed", ex)
+            }
         }
-        v.text = text
     }
 
     private fun hideReadout() {
@@ -298,11 +306,11 @@ class BlockerService : AccessibilityService() {
 
     /**
      * Events from another package (status bar, heads-up, volume panel, keyboard) while the scanned app is still the
-     * active window do not touch the loop. Blocker's own events (its screens, the overlay) always go through and stop it.
+     * active window do not touch the loop, Blocker's own included (its readout). When Blocker's own screen becomes the active window, or the block overlay shows, the scan stops.
      */
     private fun onScanEvent(pkg: String) {
         val cur = scanPkg
-        if (cur != null && pkg != cur && pkg != packageName && rootInActiveWindow?.packageName?.toString() == cur) return
+        if (cur != null && pkg != cur && rootInActiveWindow?.packageName?.toString() == cur) return
         scheduleScan(pkg, SCAN_DEBOUNCE_MS)
     }
 
@@ -417,7 +425,7 @@ class BlockerService : AccessibilityService() {
                 Verdict.RECHECK -> next = RECHECK_MS
                 Verdict.CLEAR -> {}
             }
-            line?.let { showReadout(it) }
+            if (overlay == null) line?.let { showReadout(it) }
         }
         // Re-checks everything: stops after a block (overlay showing), screen off or scan turned off.
         // A scan an event already queued meanwhile is due sooner than the rescan, so it is kept.
