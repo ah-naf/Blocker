@@ -15,3 +15,5 @@
 local.properties
 google-service-account.json
 *.jks
+tools/nsfw/.venv/
+tools/nsfw/work/
