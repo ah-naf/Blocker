@@ -8,6 +8,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.view.Gravity
+import android.widget.TextView
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
@@ -244,8 +250,42 @@ class BlockerService : AccessibilityService() {
     private var scanPkg: String? = null
     private var lastShot = 0L
     private var running = false
-    /** Task 6 hook: one line per finished scan (top crop's scores, crop count, ms). */
-    private var scanLabel: ((String) -> Unit)? = null
+    /** Debug builds only: the live score readout. Main thread only; never created in release. */
+    private var readout: TextView? = null
+
+    private fun showReadout(text: String) {
+        if (!BuildConfig.DEBUG) return
+        val v = readout ?: TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x99000000.toInt())
+            typeface = Typeface.MONOSPACE
+            textSize = 10f
+            setPadding(12, 6, 12, 6)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.END }
+            getSystemService(WindowManager::class.java).addView(this, lp)
+            readout = this
+        }
+        v.text = text
+    }
+
+    private fun hideReadout() {
+        readout?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: IllegalArgumentException) {} }
+        readout = null
+    }
+
+    /** The readout's on-screen box, or null when it is not showing (always null in release). */
+    private fun readoutBox(): Box? {
+        val v = readout ?: return null
+        if (v.width <= 0 || v.height <= 0) return null
+        val xy = IntArray(2)
+        v.getLocationOnScreen(xy)
+        return Box(xy[0], xy[1], xy[0] + v.width, xy[1] + v.height)
+    }
     /** Uptime at which the pending scanTask runs; 0 when none is pending. */
     private var scanDueAt = 0L
     /** When the pending scan was first requested: debouncing may push it back at most RESCAN_MS past this. */
@@ -296,6 +336,7 @@ class BlockerService : AccessibilityService() {
         h.removeCallbacks(scanTask)
         scanDueAt = 0L
         confirm.reset()
+        hideReadout()
     }
 
     @RequiresApi(30)
@@ -315,6 +356,7 @@ class BlockerService : AccessibilityService() {
         // The person left without an event reaching us: follow the active window (stops unless it is scannable too).
         if (active != pkg) { if (active == null) stopScan() else scheduleScan(active, RESCAN_MS); return }
         val boxes = ArrayList<Box>().also { collectImageBoxes(root, it) }
+        val mask = readoutBox()
         running = true
         lastShot = now
         takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
@@ -323,8 +365,13 @@ class BlockerService : AccessibilityService() {
                 var scores: List<Scores>? = null
                 var cropCount = 0
                 try {
-                    val screen = softwareCopy(shot)
+                    val screen = softwareCopy(shot, mask != null)
                     if (screen != null) try {
+                        // Keep the debug readout out of the classification.
+                        if (mask != null) Canvas(screen).drawRect(
+                            mask.left.toFloat(), mask.top.toFloat(), mask.right.toFloat(), mask.bottom.toFloat(),
+                            Paint().apply { color = Color.BLACK },
+                        )
                         val crops = ArrayList<Bitmap>()
                         try {
                             for (b in pickCrops(boxes, screen.width, screen.height)) {
@@ -370,7 +417,7 @@ class BlockerService : AccessibilityService() {
                 Verdict.RECHECK -> next = RECHECK_MS
                 Verdict.CLEAR -> {}
             }
-            line?.let { scanLabel?.invoke(it) }
+            line?.let { showReadout(it) }
         }
         // Re-checks everything: stops after a block (overlay showing), screen off or scan turned off.
         // A scan an event already queued meanwhile is due sooner than the rescan, so it is kept.
@@ -464,12 +511,12 @@ private fun collectImageBoxes(n: AccessibilityNodeInfo, out: MutableList<Box>) {
 
 /** Screenshot to a software ARGB_8888 bitmap; frees the HardwareBuffer and the hardware bitmap. */
 @RequiresApi(30)
-private fun softwareCopy(shot: AccessibilityService.ScreenshotResult): Bitmap? {
+private fun softwareCopy(shot: AccessibilityService.ScreenshotResult, mutable: Boolean): Bitmap? {
     val buffer = shot.hardwareBuffer
     try {
         val hw = Bitmap.wrapHardwareBuffer(buffer, shot.colorSpace) ?: return null
         try {
-            return hw.copy(Bitmap.Config.ARGB_8888, false)
+            return hw.copy(Bitmap.Config.ARGB_8888, mutable)
         } finally {
             hw.recycle()
         }
