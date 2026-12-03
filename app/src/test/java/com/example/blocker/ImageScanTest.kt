@@ -102,4 +102,17 @@ class ImageScanTest {
         assertEquals(0x99 / 255f, out[4], 1e-6f)
         assertEquals(0f, out[0], 0f) // before offset untouched
     }
+
+    @Test fun maxChannelOverPixels() {
+        assertEquals(5, maxChannel(intArrayOf(0xFF000000.toInt(), 0xFF050302.toInt())))
+        assertEquals(0x99, maxChannel(intArrayOf(0xFF000000.toInt(), 0xFF336699.toInt())))
+        assertEquals(0, maxChannel(IntArray(0)))
+    }
+
+    @Test fun secureNeedsTwoBlackTextBoxes() {
+        assertTrue(looksSecure(listOf(0, 3, 8)))
+        assertFalse(looksSecure(listOf(0, 9)))
+        assertFalse(looksSecure(listOf(0)))       // one box is not enough
+        assertFalse(looksSecure(emptyList()))
+    }
 }

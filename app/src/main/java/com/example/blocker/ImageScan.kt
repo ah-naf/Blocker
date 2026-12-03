@@ -13,6 +13,10 @@ const val RESCAN_MS = 2000L
 const val RECHECK_MS = 1000L
 const val CONFIRM_WINDOW_MS = 5000L
 const val MODEL_INPUT = 224
+/** Text drawn in a non-secure window is never this dark at its brightest pixel. */
+const val SECURE_BLACK_MAX = 8
+const val MAX_TEXT_BOXES = 6
+const val MIN_TEXT_BOX_PX = 8
 
 val SCAN_BROWSERS: Set<String> = setOf(
     "com.android.chrome", "org.mozilla.firefox", "com.sec.android.app.sbrowser", "com.brave.browser",
@@ -102,3 +106,16 @@ class Confirm {
 
     fun reset() { pendingPkg = null; pendingAt = 0L }
 }
+
+/** Brightest R, G or B value across [argb] (0..255); 0 when empty. */
+fun maxChannel(argb: IntArray): Int {
+    var m = 0
+    for (p in argb) m = maxOf(m, (p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+    return m
+}
+
+/**
+ * A FLAG_SECURE window (e.g. a browser's private tab) screenshots as pure black, text included.
+ * [textBoxMax] holds [maxChannel] of each visible text node's pixels.
+ */
+fun looksSecure(textBoxMax: List<Int>): Boolean = textBoxMax.size >= 2 && textBoxMax.all { it <= SECURE_BLACK_MAX }

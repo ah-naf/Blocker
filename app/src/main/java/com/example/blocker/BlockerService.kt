@@ -251,6 +251,9 @@ class BlockerService : AccessibilityService() {
     private var scanPkg: String? = null
     private var lastShot = 0L
     private var running = false
+    /** Consecutive scans of [securePkg] whose text came out black (a private browser tab). */
+    private var secureCount = 0
+    private var securePkg: String? = null
     /** Debug builds only: the live score readout. Main thread only; never created in release. */
     private var readout: TextView? = null
 
@@ -344,6 +347,8 @@ class BlockerService : AccessibilityService() {
         h.removeCallbacks(scanTask)
         scanDueAt = 0L
         confirm.reset()
+        secureCount = 0
+        securePkg = null
         hideReadout()
     }
 
@@ -365,6 +370,12 @@ class BlockerService : AccessibilityService() {
         if (active != pkg) { if (active == null) stopScan() else scheduleScan(active, RESCAN_MS); return }
         val boxes = ArrayList<Box>().also { collectImageBoxes(root, it) }
         val mask = readoutBox()
+        // Browsers only: a private tab's window is FLAG_SECURE and screenshots black. Other apps (secret chats) are left alone.
+        val textBoxes = ArrayList<Box>()
+        if (pkg in SCAN_BROWSERS) {
+            val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+            collectTextBoxes(root, screen.width(), screen.height(), mask, textBoxes)
+        }
         running = true
         lastShot = now
         takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
@@ -372,9 +383,12 @@ class BlockerService : AccessibilityService() {
             override fun onSuccess(shot: ScreenshotResult) {
                 var scores: List<Scores>? = null
                 var cropCount = 0
+                var secure = false
                 try {
                     val screen = softwareCopy(shot, mask != null)
                     if (screen != null) try {
+                        // Before the mask is painted black.
+                        if (textBoxes.isNotEmpty()) secure = looksSecure(textBoxes.mapNotNull { textMax(screen, it) })
                         // Keep the debug readout out of the classification.
                         if (mask != null) Canvas(screen).drawRect(
                             mask.left.toFloat(), mask.top.toFloat(), mask.right.toFloat(), mask.bottom.toFloat(),
@@ -399,24 +413,39 @@ class BlockerService : AccessibilityService() {
                     if (BuildConfig.DEBUG) Log.w("ImageScan", "scan failed", ex)
                 }
                 val ms = SystemClock.uptimeMillis() - now
-                val line = scores?.let { scanLine(it, cropCount, ms) }
+                val line = scores?.let { scanLine(it, cropCount, ms) + " secure=$secure" }
                 if (BuildConfig.DEBUG && line != null) Log.d("ImageScan", line)
-                h.post { finishScan(pkg, scores, line) }
+                h.post { finishScan(pkg, scores, line, secure) }
             }
 
             override fun onFailure(errorCode: Int) {
                 if (BuildConfig.DEBUG) Log.d("ImageScan", "screenshot failed: $errorCode")
-                h.post { finishScan(pkg, null, null) }
+                h.post { finishScan(pkg, null, null, secure = false) }
             }
         })
     }
 
     /** Runs on h. Discards the result if the foreground app changed meanwhile. */
-    private fun finishScan(pkg: String, scores: List<Scores>?, line: String?) {
+    private fun finishScan(pkg: String, scores: List<Scores>?, line: String?, secure: Boolean) {
         running = false
         if (scanPkg != pkg) return
         var next = RESCAN_MS
-        if (scores != null) {
+        if (secure) {
+            if (securePkg != pkg) { securePkg = pkg; secureCount = 0 }
+            secureCount++
+            if (secureCount >= 2) {
+                secureCount = 0
+                securePkg = null
+                confirm.reset()
+                block("Private tab", pkg, "Private tabs are off while image scan is on.", countsAsAttempt = true)
+            } else next = RECHECK_MS
+            // The scores are of a black image: no adult verdict.
+            if (overlay == null) line?.let { showReadout(it) }
+        } else {
+            secureCount = 0
+            securePkg = null
+        }
+        if (scores != null && !secure) {
             when (confirm.onScan(pkg, SystemClock.uptimeMillis(), scores, imageScanStrict())) {
                 Verdict.BLOCK -> {
                     confirm.reset()
@@ -515,6 +544,39 @@ private fun collectImageBoxes(n: AccessibilityNodeInfo, out: MutableList<Box>) {
         out.add(Box(r.left, r.top, r.right, r.bottom))
     }
     for (i in 0 until n.childCount) n.getChild(i)?.let { collectImageBoxes(it, out) }
+}
+
+/**
+ * Up to MAX_TEXT_BOXES visible nodes with text, clamped to the screen, at least MIN_TEXT_BOX_PX square.
+ * Boxes touching [mask] (the debug readout, drawn over the app) are skipped.
+ */
+private fun collectTextBoxes(n: AccessibilityNodeInfo, w: Int, h: Int, mask: Box?, out: MutableList<Box>) {
+    if (out.size >= MAX_TEXT_BOXES) return
+    if (n.isVisibleToUser && !n.text.isNullOrEmpty()) {
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        val b = Box(maxOf(r.left, 0), maxOf(r.top, 0), minOf(r.right, w), minOf(r.bottom, h))
+        val clearOfMask = mask == null || b.right <= mask.left || b.left >= mask.right || b.bottom <= mask.top || b.top >= mask.bottom
+        if (b.width >= MIN_TEXT_BOX_PX && b.height >= MIN_TEXT_BOX_PX && clearOfMask) out.add(b)
+    }
+    for (i in 0 until n.childCount) {
+        if (out.size >= MAX_TEXT_BOXES) return
+        n.getChild(i)?.let { collectTextBoxes(it, w, h, mask, out) }
+    }
+}
+
+/** maxChannel of [b]'s pixels in [screen], read a row at a time; null if [b] falls outside the bitmap. */
+private fun textMax(screen: Bitmap, b: Box): Int? {
+    val l = maxOf(b.left, 0); val t = maxOf(b.top, 0)
+    val r = minOf(b.right, screen.width); val btm = minOf(b.bottom, screen.height)
+    if (r - l < MIN_TEXT_BOX_PX || btm - t < MIN_TEXT_BOX_PX) return null
+    val row = IntArray(r - l)
+    var m = 0
+    for (y in t until btm) {
+        screen.getPixels(row, 0, row.size, l, y, row.size, 1)
+        m = maxOf(m, maxChannel(row))
+        if (m > SECURE_BLACK_MAX) break
+    }
+    return m
 }
 
 /** Screenshot to a software ARGB_8888 bitmap; frees the HardwareBuffer and the hardware bitmap. */
