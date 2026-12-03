@@ -7,13 +7,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +34,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.blocker.ui.SealTheme
 import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class AdminReceiver : DeviceAdminReceiver()
@@ -181,10 +189,13 @@ class BlockerService : AccessibilityService() {
         h.removeCallbacks(widgetRefresh)
         prefs().unregisterOnSharedPreferenceChangeListener(prefListener)
         try { unregisterReceiver(timeReceiver) } catch (_: IllegalArgumentException) {}
+        stopScan()
         return false
     }
 
     override fun onDestroy() {
+        stopScan()
+        worker.execute { classifier.close() }
         worker.shutdown()
         super.onDestroy()
     }
@@ -197,6 +208,9 @@ class BlockerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
+        // Own package included: Blocker's screens and its overlay stop the scan (shouldScan says no).
+        scheduleScan(pkg, SCAN_DEBOUNCE_MS)
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         when {
             pkg == packageName -> return
             sealed(pkg) -> block(label(pkg), pkg, "Is this what you opened your phone for?", countsAsAttempt = true)
@@ -218,6 +232,115 @@ class BlockerService : AccessibilityService() {
                 ) block("Settings", SETTINGS, "This settings page is locked. Request an unlock in Blocker to open it.", countsAsAttempt = false)
             }
         }
+    }
+
+    // ---- image scan: all fields below are touched only on h (main thread), except classifier (worker only) ----
+
+    private val classifier = NsfwClassifier(this)
+    private val confirm = Confirm()
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    /** Foreground package being scanned; null when not scanning. */
+    private var scanPkg: String? = null
+    private var lastShot = 0L
+    private var running = false
+    /** Task 6 hook: one line per finished scan (top crop's scores, crop count, ms). */
+    private var scanLabel: ((String) -> Unit)? = null
+    private val scanTask = Runnable {
+        val pkg = scanPkg
+        if (pkg != null && Build.VERSION.SDK_INT >= 30) runScan(pkg)
+    }
+
+    private fun scanWanted(pkg: String): Boolean =
+        // isInteractive is an IPC, so it goes last.
+        imageScanSupported(Build.VERSION.SDK_INT) && imageScanOn() &&
+            shouldScan(pkg, categories.getOrPut(pkg) { appCategory(pkg) }, packageName, overlayShowing = overlay != null) &&
+            power.isInteractive
+
+    /** Debounced: each call replaces the pending scan. Stops the loop when [pkg] should not be scanned. */
+    private fun scheduleScan(pkg: String, delayMs: Long) {
+        if (!scanWanted(pkg)) { stopScan(); return }
+        scanPkg = pkg
+        h.removeCallbacks(scanTask)
+        h.postDelayed(scanTask, delayMs)
+    }
+
+    private fun stopScan() {
+        scanPkg = null
+        h.removeCallbacks(scanTask)
+        confirm.reset()
+    }
+
+    @RequiresApi(30)
+    private fun runScan(pkg: String) {
+        if (!scanWanted(pkg)) { stopScan(); return }
+        val now = SystemClock.uptimeMillis()
+        if (!canShoot(now, lastShot, running)) {
+            // A running scan reschedules itself when it finishes.
+            if (!running) h.postDelayed(scanTask, MIN_SHOT_GAP_MS - (now - lastShot))
+            return
+        }
+        val root = rootInActiveWindow
+        if (root == null || root.packageName?.toString() != pkg) { h.postDelayed(scanTask, RESCAN_MS); return }
+        val boxes = ArrayList<Box>().also { collectImageBoxes(root, it) }
+        running = true
+        lastShot = now
+        takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
+            // Both callbacks run on worker.
+            override fun onSuccess(shot: ScreenshotResult) {
+                var scores: List<Scores>? = null
+                var cropCount = 0
+                try {
+                    val screen = softwareCopy(shot)
+                    if (screen != null) try {
+                        val crops = ArrayList<Bitmap>()
+                        try {
+                            for (b in pickCrops(boxes, screen.width, screen.height)) {
+                                crops.add(Bitmap.createBitmap(screen, b.left, b.top, b.width, b.height))
+                            }
+                            cropCount = crops.size
+                            scores = classifier.classify(crops)
+                        } finally {
+                            // createBitmap may hand back screen itself for a full-screen crop.
+                            crops.forEach { if (it !== screen) it.recycle() }
+                        }
+                    } finally {
+                        screen.recycle()
+                    }
+                } catch (ex: Throwable) {
+                    // Incl. OutOfMemoryError: an uncaught throwable on worker would kill the process and leave running = true.
+                    if (BuildConfig.DEBUG) Log.w("ImageScan", "scan failed", ex)
+                }
+                val ms = SystemClock.uptimeMillis() - now
+                val line = scores?.let { scanLine(it, cropCount, ms) }
+                if (BuildConfig.DEBUG && line != null) Log.d("ImageScan", line)
+                h.post { finishScan(pkg, scores, line) }
+            }
+
+            override fun onFailure(errorCode: Int) {
+                if (BuildConfig.DEBUG) Log.d("ImageScan", "screenshot failed: $errorCode")
+                h.post { finishScan(pkg, null, null) }
+            }
+        })
+    }
+
+    /** Runs on h. Discards the result if the foreground app changed meanwhile. */
+    private fun finishScan(pkg: String, scores: List<Scores>?, line: String?) {
+        running = false
+        if (scanPkg != pkg) return
+        var next = RESCAN_MS
+        if (scores != null) {
+            when (confirm.onScan(pkg, SystemClock.uptimeMillis(), scores, imageScanStrict())) {
+                Verdict.BLOCK -> {
+                    confirm.reset()
+                    block("Adult image", pkg, "Not this. Not now.", countsAsAttempt = true)
+                }
+                Verdict.RECHECK -> next = RECHECK_MS
+                Verdict.CLEAR -> {}
+            }
+            line?.let { scanLabel?.invoke(it) }
+        }
+        // Re-checks everything: stops after a block (overlay showing), screen off or scan turned off.
+        if (scanPkg == pkg) scheduleScan(pkg, next)
     }
 
     private var lastBlock = 0L
@@ -293,4 +416,36 @@ private class OverlayOwner : SavedStateRegistryOwner {
 private fun collectText(n: AccessibilityNodeInfo, sb: StringBuilder) {
     n.text?.let { sb.append(it).append('\n') }
     for (i in 0 until n.childCount) n.getChild(i)?.let { collectText(it, sb) }
+}
+
+private fun collectImageBoxes(n: AccessibilityNodeInfo, out: MutableList<Box>) {
+    val cls = n.className
+    if (cls == "android.widget.Image" || cls == "android.widget.ImageView") {
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        out.add(Box(r.left, r.top, r.right, r.bottom))
+    }
+    for (i in 0 until n.childCount) n.getChild(i)?.let { collectImageBoxes(it, out) }
+}
+
+/** Screenshot to a software ARGB_8888 bitmap; frees the HardwareBuffer and the hardware bitmap. */
+@RequiresApi(30)
+private fun softwareCopy(shot: AccessibilityService.ScreenshotResult): Bitmap? {
+    val buffer = shot.hardwareBuffer
+    try {
+        val hw = Bitmap.wrapHardwareBuffer(buffer, shot.colorSpace) ?: return null
+        try {
+            return hw.copy(Bitmap.Config.ARGB_8888, false)
+        } finally {
+            hw.recycle()
+        }
+    } finally {
+        buffer.close()
+    }
+}
+
+/** Numbers only: the most adult-looking crop's scores (drawings, hentai, neutral, porn, sexy), crop count, ms. */
+private fun scanLine(scores: List<Scores>, crops: Int, ms: Long): String {
+    val t = scores.maxByOrNull { it.porn + it.hentai } ?: return "crops=$crops ms=$ms"
+    return String.format(Locale.US, "d=%.2f h=%.2f n=%.2f p=%.2f s=%.2f crops=%d ms=%d",
+        t.drawings, t.hentai, t.neutral, t.porn, t.sexy, crops, ms)
 }
