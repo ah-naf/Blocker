@@ -52,6 +52,8 @@ private val WIDGET_KEYS = setOf(KEY_ATTEMPTS, KEY_NOTIFS, KEY_FOCUS_ELAPSED, KEY
 private const val CHROME = "com.android.chrome"
 private const val CHROME_URL_BAR = "com.android.chrome:id/url_bar"
 private const val SETTINGS = "com.android.settings"
+/** A screenshot outstanding longer than this is treated as lost. */
+private const val SHOT_STALE_MS = 5000L
 private val SETTINGS_TITLE_IDS = listOf("com.android.settings:id/action_bar", "com.android.settings:id/collapsing_app_bar", "com.android.settings:id/alertTitle")
 
 class BlockerService : AccessibilityService() {
@@ -208,8 +210,7 @@ class BlockerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
-        // Own package included: Blocker's screens and its overlay stop the scan (shouldScan says no).
-        scheduleScan(pkg, SCAN_DEBOUNCE_MS)
+        onScanEvent(pkg)
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         when {
             pkg == packageName -> return
@@ -245,9 +246,30 @@ class BlockerService : AccessibilityService() {
     private var running = false
     /** Task 6 hook: one line per finished scan (top crop's scores, crop count, ms). */
     private var scanLabel: ((String) -> Unit)? = null
+    /** Uptime at which the pending scanTask runs; 0 when none is pending. */
+    private var scanDueAt = 0L
+    /** When the pending scan was first requested: debouncing may push it back at most RESCAN_MS past this. */
+    private var pendingSince = 0L
     private val scanTask = Runnable {
+        scanDueAt = 0L
         val pkg = scanPkg
         if (pkg != null && Build.VERSION.SDK_INT >= 30) runScan(pkg)
+    }
+
+    /**
+     * Events from another package (status bar, heads-up, volume panel, keyboard) while the scanned app is still the
+     * active window do not touch the loop. Blocker's own events (its screens, the overlay) always go through and stop it.
+     */
+    private fun onScanEvent(pkg: String) {
+        val cur = scanPkg
+        if (cur != null && pkg != cur && pkg != packageName && rootInActiveWindow?.packageName?.toString() == cur) return
+        scheduleScan(pkg, SCAN_DEBOUNCE_MS)
+    }
+
+    private fun postScanAt(due: Long) {
+        h.removeCallbacks(scanTask)
+        h.postAtTime(scanTask, due)
+        scanDueAt = due
     }
 
     private fun scanWanted(pkg: String): Boolean =
@@ -256,17 +278,23 @@ class BlockerService : AccessibilityService() {
             shouldScan(pkg, categories.getOrPut(pkg) { appCategory(pkg) }, packageName, overlayShowing = overlay != null) &&
             power.isInteractive
 
-    /** Debounced: each call replaces the pending scan. Stops the loop when [pkg] should not be scanned. */
+    /**
+     * Debounced: each call moves the pending scan to now + [delayMs], but never past RESCAN_MS after it was first
+     * requested, so an app that changes content every 100 ms (video, carousel, GIF) is still scanned.
+     * Stops the loop when [pkg] should not be scanned.
+     */
     private fun scheduleScan(pkg: String, delayMs: Long) {
         if (!scanWanted(pkg)) { stopScan(); return }
+        val now = SystemClock.uptimeMillis()
+        if (pkg != scanPkg || scanDueAt == 0L) pendingSince = now
         scanPkg = pkg
-        h.removeCallbacks(scanTask)
-        h.postDelayed(scanTask, delayMs)
+        postScanAt(minOf(now + delayMs, pendingSince + RESCAN_MS))
     }
 
     private fun stopScan() {
         scanPkg = null
         h.removeCallbacks(scanTask)
+        scanDueAt = 0L
         confirm.reset()
     }
 
@@ -274,13 +302,18 @@ class BlockerService : AccessibilityService() {
     private fun runScan(pkg: String) {
         if (!scanWanted(pkg)) { stopScan(); return }
         val now = SystemClock.uptimeMillis()
+        // A lost screenshot callback must not stop scanning for good.
+        if (running && now - lastShot > SHOT_STALE_MS) running = false
         if (!canShoot(now, lastShot, running)) {
             // A running scan reschedules itself when it finishes.
-            if (!running) h.postDelayed(scanTask, MIN_SHOT_GAP_MS - (now - lastShot))
+            if (!running) { pendingSince = now; postScanAt(lastShot + MIN_SHOT_GAP_MS) }
             return
         }
         val root = rootInActiveWindow
-        if (root == null || root.packageName?.toString() != pkg) { h.postDelayed(scanTask, RESCAN_MS); return }
+        if (root == null) { pendingSince = now; postScanAt(now + RESCAN_MS); return }
+        val active = root.packageName?.toString()
+        // The person left without an event reaching us: follow the active window (stops unless it is scannable too).
+        if (active != pkg) { if (active == null) stopScan() else scheduleScan(active, RESCAN_MS); return }
         val boxes = ArrayList<Box>().also { collectImageBoxes(root, it) }
         running = true
         lastShot = now
@@ -340,7 +373,9 @@ class BlockerService : AccessibilityService() {
             line?.let { scanLabel?.invoke(it) }
         }
         // Re-checks everything: stops after a block (overlay showing), screen off or scan turned off.
-        if (scanPkg == pkg) scheduleScan(pkg, next)
+        // A scan an event already queued meanwhile is due sooner than the rescan, so it is kept.
+        if (scanPkg != pkg) return
+        if (scanDueAt == 0L) scheduleScan(pkg, next) else if (!scanWanted(pkg)) stopScan()
     }
 
     private var lastBlock = 0L
