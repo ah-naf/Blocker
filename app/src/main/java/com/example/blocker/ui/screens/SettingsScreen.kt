@@ -1,5 +1,6 @@
 package com.example.blocker.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import com.example.blocker.AppModel
 import com.example.blocker.BUDGET_CHOICES
 import com.example.blocker.FOCUS_CHOICES
 import com.example.blocker.KEY_FOCUS_MS
+import com.example.blocker.KEY_IMAGE_SCAN
+import com.example.blocker.KEY_IMAGE_SCAN_STRICT
 import com.example.blocker.KEY_OPEN_MS
 import com.example.blocker.KEY_RECEIPT_HOUR
 import com.example.blocker.KEY_WAIT_MS
@@ -32,6 +35,7 @@ import com.example.blocker.Notify
 import com.example.blocker.OPEN_CHOICES
 import com.example.blocker.RECEIPT_HOUR_CHOICES
 import com.example.blocker.focusDoneSpec
+import com.example.blocker.imageScanSupported
 import com.example.blocker.UNLOCK_LIMIT_CHOICES
 import com.example.blocker.unlockLimitLabel
 import com.example.blocker.WAIT_CHOICES
@@ -127,6 +131,18 @@ fun SettingsScreen(model: AppModel, onReplayTutorial: () -> Unit) {
                 HorizontalDivider(Modifier.padding(vertical = 12.dp), thickness = 1.5.dp, color = Ink.copy(alpha = 0.2f))
                 ToggleRow(Alert.WINS.title, "A notification when you finish focus mode or keep a streak.", model.alerts[Alert.WINS] == true) { model.setAlert(Alert.WINS, it) }
                 TestButton { test(Alert.WINS) }
+            }
+        }
+
+        if (imageScanSupported(Build.VERSION.SDK_INT)) item {
+            Card("IMAGE SCAN") {
+                ToggleRow("Image scan", "Blocks adult pictures on screen, even on sites that don't say what they are. Android 11+.", model.imageScan) { model.setImageScan(KEY_IMAGE_SCAN, it) }
+                if (model.imageScan) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), thickness = 1.5.dp, color = Ink.copy(alpha = 0.2f))
+                    ToggleRow("Strict", "Also block suggestive pictures.", model.imageScanStrict) { model.setImageScan(KEY_IMAGE_SCAN_STRICT, it) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Hint("Turning these off needs an unlock.")
             }
         }
 

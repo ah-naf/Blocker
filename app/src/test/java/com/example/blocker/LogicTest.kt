@@ -96,6 +96,14 @@ class LogicTest {
         assertEquals(90, nudgeLevel(162, 180, first = 70, second = 90))
     }
 
+    @Test fun turningImageScanOffWeakens() {
+        for (k in listOf(KEY_IMAGE_SCAN, KEY_IMAGE_SCAN_STRICT)) {
+            assertTrue(weakens(k, 1, 0))
+            assertFalse(weakens(k, 0, 1))
+            assertFalse(weakens(k, 1, 1))
+        }
+    }
+
     @Test fun weakeningNeedsUnlock() {
         assertTrue(weakens(KEY_WAIT_MS, 600_000, 300_000))
         assertFalse(weakens(KEY_WAIT_MS, 300_000, 600_000))

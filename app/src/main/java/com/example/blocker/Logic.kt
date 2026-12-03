@@ -107,6 +107,8 @@ fun Context.requestUnlock(): Boolean {
 // ---- Daily unlock limit ----
 
 const val KEY_UNLOCK_LIMIT = "unlockLimit"
+const val KEY_IMAGE_SCAN = "imageScan"
+const val KEY_IMAGE_SCAN_STRICT = "imageScanStrict"
 const val KEY_UNLOCK_REQ_DAY = "unlockReqDay"
 const val KEY_UNLOCK_REQS = "unlockReqs"
 
@@ -210,6 +212,8 @@ fun dayKey(millis: Long = System.currentTimeMillis()): Int {
 
 fun Context.budgetMin(): Int = prefs().getInt(KEY_BUDGET, DEFAULT_BUDGET_MIN)
 fun Context.alertOn(key: String): Boolean = prefs().getBoolean(key, key != KEY_ALERT_RECEIPT)
+fun Context.imageScanOn(): Boolean = prefs().getBoolean(KEY_IMAGE_SCAN, false)
+fun Context.imageScanStrict(): Boolean = prefs().getBoolean(KEY_IMAGE_SCAN_STRICT, false)
 
 fun Context.focusLeft(): Long = focusLeft(
     SystemClock.elapsedRealtime(),
@@ -342,5 +346,6 @@ fun weakens(key: String, old: Long, new: Long): Boolean = when (key) {
     KEY_WAIT_MS, KEY_FOCUS_MS -> new < old   // shorter wait / shorter focus
     KEY_OPEN_MS -> new > old                 // longer open window
     KEY_UNLOCK_LIMIT -> old != 0L && (new == 0L || new > old) // more unlocks per day, or no limit
+    KEY_IMAGE_SCAN, KEY_IMAGE_SCAN_STRICT -> old == 1L && new == 0L // turning it off
     else -> false
 }

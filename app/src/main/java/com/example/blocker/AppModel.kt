@@ -124,6 +124,8 @@ class AppModel(private val c: Context) {
     var focusAllowed by mutableStateOf(c.prefs().strings(KEY_FOCUS_ALLOW)); private set
     var budget by mutableIntStateOf(c.budgetMin()); private set
     var alerts by mutableStateOf(Alert.entries.associateWith { c.alertOn(it.key) }); private set
+    var imageScan by mutableStateOf(c.imageScanOn()); private set
+    var imageScanStrict by mutableStateOf(c.imageScanStrict()); private set
     var unlock by mutableStateOf(c.unlock()); private set
     var focusMs by mutableLongStateOf(c.focusLeft()); private set
     var attempts by mutableIntStateOf(c.attemptsToday()); private set
@@ -200,6 +202,8 @@ class AppModel(private val c: Context) {
         focusAllowed = p.strings(KEY_FOCUS_ALLOW)
         budget = c.budgetMin()
         alerts = Alert.entries.associateWith { c.alertOn(it.key) }
+        imageScan = c.imageScanOn()
+        imageScanStrict = c.imageScanStrict()
         onboarded = c.onboarded()
         waitMs = c.waitMs()
         openMs = c.openMs()
@@ -319,6 +323,14 @@ class AppModel(private val c: Context) {
     fun chooseUnlockLimit(limit: Int) {
         if (weakens(KEY_UNLOCK_LIMIT, unlockLimit.toLong(), limit.toLong()) && !requireOpen()) return
         c.prefs().edit().putInt(KEY_UNLOCK_LIMIT, limit).apply()
+    }
+
+    /** Turning image scan (or its strict mode) off needs the unlock window; turning it on is always allowed. */
+    fun setImageScan(key: String, on: Boolean) {
+        val old = c.prefs().getBoolean(key, false)
+        if (weakens(key, if (old) 1L else 0L, if (on) 1L else 0L) && !requireOpen()) return
+        c.prefs().edit().putBoolean(key, on).apply()
+        reload()
     }
 
     fun startFocus() {
