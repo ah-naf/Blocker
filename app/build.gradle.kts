@@ -40,7 +40,12 @@ android {
         release {
             buildConfigField("long", "WAIT_MS", "600000L") // 10 min cooldown
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            ndk { abiFilters += "arm64-v8a" }
         }
+    }
+
+    androidResources {
+        noCompress += "tflite" // model is memory-mapped from the APK
     }
 
     buildFeatures {
@@ -61,5 +66,6 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.animation)
     implementation(libs.activity.compose)
+    implementation(libs.litert)
     testImplementation(libs.junit)
 }

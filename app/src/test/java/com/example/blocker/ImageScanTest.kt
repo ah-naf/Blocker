@@ -92,4 +92,14 @@ class ImageScanTest {
     }
 
     @Test fun confirmEmptyScanIsClear() = assertEquals(Verdict.CLEAR, Confirm().onScan("a", 0, emptyList(), false))
+
+    @Test fun preprocessingIsRgbOver255() {
+        val px = IntArray(MODEL_INPUT * MODEL_INPUT) { 0xFF336699.toInt() }
+        val out = FloatArray(MODEL_INPUT * MODEL_INPUT * 3 + 2)
+        toModelInput(px, out, offset = 2)
+        assertEquals(0x33 / 255f, out[2], 1e-6f)
+        assertEquals(0x66 / 255f, out[3], 1e-6f)
+        assertEquals(0x99 / 255f, out[4], 1e-6f)
+        assertEquals(0f, out[0], 0f) // before offset untouched
+    }
 }

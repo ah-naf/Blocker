@@ -4,9 +4,11 @@ kotlin = "2.2.10" # must match the Kotlin Gradle plugin bundled with AGP
 composeBom = "2024.12.01"
 activityCompose = "1.9.3"
 junit = "4.13.2"
+litert = "2.1.5" # newest that builds here: 2.1.6 and 2.2.0 break manifest merge (duplicate namespace), 2.3+ need Kotlin 2.4
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
